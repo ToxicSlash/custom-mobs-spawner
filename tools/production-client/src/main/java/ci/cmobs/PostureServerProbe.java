@@ -19,6 +19,10 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.Hand;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.screen.ScreenHandlerContext;
 import java.util.List;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.command.argument.EntityArgumentType;
@@ -161,6 +165,55 @@ public final class PostureServerProbe implements ModInitializer {
                     if (Math.abs(charged - cap) > .01) throw new IllegalStateException("Overcharge cap mismatch " + charged + " expected " + cap);
                     spend.invoke(player, initial - charged);
                     System.out.println("CMOBS_MANA_COMPAT_OK " + startMana + " " + remaining + " " + restored + " " + charged);
+                }
+                case "gems" -> {
+                    Class<?> upgrades = Class.forName("net.smitherz.util.UpgradeHelper");
+                    Method add = upgrades.getMethod("addStackToUpgradeable", ItemStack.class, ItemStack.class, ItemStack.class);
+                    Method gems = upgrades.getMethod("getGemStacks", ItemStack.class);
+                    Method remove = upgrades.getMethod("removeStackFromUpgradeable", ItemStack.class, ItemStack.class);
+                    ItemStack weapon = new ItemStack(Items.IRON_SWORD);
+                    weapon.getOrCreateNbt().putInt("GemSlots", 1);
+                    ItemStack ruby = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_ruby")), 3);
+                    ItemStack diamond = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_diamond")), 2);
+                    if (ruby.isEmpty() || diamond.isEmpty()) throw new IllegalStateException("Gem items missing");
+                    Object smitherConfig = Class.forName("net.smitherz.init.ConfigInit").getField("CONFIG").get(null);
+                    Field breakChance = smitherConfig.getClass().getField("linkBreakChance");
+                    float originalChance = breakChance.getFloat(smitherConfig);
+                    try {
+                        breakChance.setFloat(smitherConfig, 0);
+                        if (!(boolean)add.invoke(null, weapon, ruby, ItemStack.EMPTY) || ruby.getCount() != 2)
+                            throw new IllegalStateException("Socket did not consume exactly one gem");
+                        List<?> linked = ((java.util.stream.Stream<?>)gems.invoke(null, weapon)).toList();
+                        if (linked.size() != 1 || ((ItemStack)linked.get(0)).getCount() != 1)
+                            throw new IllegalStateException("Socket duplicated stacked gems");
+                        if ((boolean)add.invoke(null, weapon, diamond, ItemStack.EMPTY) || diamond.getCount() != 2)
+                            throw new IllegalStateException("Full socket accepted another gem");
+                        weapon.getOrCreateNbt().putInt("GemSlots", 2);
+                        if ((boolean)add.invoke(null, weapon, ruby, ItemStack.EMPTY) || ruby.getCount() != 2)
+                            throw new IllegalStateException("Duplicate gem accepted");
+                        ItemStack roundtrip = ItemStack.fromNbt(weapon.writeNbt(new NbtCompound()));
+                        if (((java.util.stream.Stream<?>)gems.invoke(null, roundtrip)).count() != 1)
+                            throw new IllegalStateException("Socket NBT roundtrip lost gem");
+                        List<?> extracted = (List<?>)remove.invoke(null, roundtrip, ItemStack.EMPTY);
+                        if (extracted.size() != 2 || !((ItemStack)extracted.get(1)).isOf(ruby.getItem())
+                                || ((ItemStack)extracted.get(1)).getCount() != 1
+                                || ((java.util.stream.Stream<?>)gems.invoke(null, (ItemStack)extracted.get(0))).count() != 0)
+                            throw new IllegalStateException("Extraction did not return one gem and empty socket");
+                        // Exercise real grinder result take callback with an inventory-backed player.
+                        int prior = player.getInventory().count(ruby.getItem());
+                        ScreenHandler grinder = (ScreenHandler)Class.forName("net.smitherz.screen.GrinderScreenHandler")
+                                .getConstructor(int.class, PlayerInventory.class, ScreenHandlerContext.class)
+                                .newInstance(81, player.getInventory(), ScreenHandlerContext.EMPTY);
+                        grinder.getSlot(0).setStack(roundtrip);
+                        ItemStack result = grinder.getSlot(2).takeStack(1);
+                        if (result.isEmpty()) throw new IllegalStateException("Grinder output missing");
+                        grinder.getSlot(2).onTakeItem(player, result);
+                        if (player.getInventory().count(ruby.getItem()) != prior + 1)
+                            throw new IllegalStateException("Grinder callback lost extracted gem");
+                        System.out.println("CMOBS_SMITHERZ_SOCKET_EXTRACTION_OK");
+                    } finally {
+                        breakChance.setFloat(smitherConfig, originalChance);
+                    }
                 }
                 case "realrelease" -> {
                     // Invoke Spell Engine's actual release entry point, not CMobs dispatch.

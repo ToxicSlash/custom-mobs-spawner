@@ -353,6 +353,12 @@ def main():
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("Spell Engine release: " + str(exc))
 
+            try:
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gems")
+                wait_log(r"CMOBS_SMITHERZ_SOCKET_EXTRACTION_OK", 30)
+                print("CMOBS_COMBAT_SMITHERZ_SOCKET_EXTRACTION_OK")
+            except (RuntimeError, AssertionError) as exc:
+                integration_errors.append("SmitherZ: " + str(exc))
             # Real damage pipeline with both connected players. Reset only the
             # disposable fixture's previous synthetic posture states.
             for player, peer in (("CMobsA", "CMobsB"), ("CMobsB", "CMobsA")):

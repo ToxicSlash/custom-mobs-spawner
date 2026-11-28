@@ -72,10 +72,13 @@ public class GrinderScreenHandler extends ScreenHandler implements ScreenHandler
                 context.run((world, pos) -> {
                     world.syncWorldEvent(WorldEvents.GRINDSTONE_USED, pos, 0);
                 });
+                // Clearing input synchronously recomputes the result and clears
+                // unlinkedItemStacks. Snapshot the earned output first.
+                List<ItemStack> extracted = new ArrayList<>(unlinkedItemStacks);
                 GrinderScreenHandler.this.input.setStack(0, ItemStack.EMPTY);
                 GrinderScreenHandler.this.input.getStack(1).decrement(1);
-                for (int i = 0; i < unlinkedItemStacks.size(); i++) {
-                    playerInventory.offerOrDrop(unlinkedItemStacks.get(i));
+                for (ItemStack extractedStack : extracted) {
+                    playerInventory.offerOrDrop(extractedStack);
                 }
             }
         });

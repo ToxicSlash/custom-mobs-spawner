@@ -64,12 +64,17 @@ public class SmitherScreenHandler extends ScreenHandler implements ScreenHandler
                                 getSlot(i + 2).setStack(ItemStack.EMPTY);
                                 ((GemSlot) getSlot(i + 2)).setLinked(false);
                             } else {
-                                playerInventory.offerOrDrop(getSlot(i + 2).getStack());
+                                ItemStack pending = getSlot(i + 2).getStack();
+                                getSlot(i + 2).setStack(ItemStack.EMPTY);
+                                playerInventory.offerOrDrop(pending);
                             }
                         }
                     }
                 }
 
+                for (int i = 2; i < SmitherScreenHandler.this.inventory.size(); i++) {
+                    ((GemSlot)getSlot(i)).setEnabled(false);
+                }
                 super.onTakeItem(player, stack);
             }
 
@@ -145,8 +150,8 @@ public class SmitherScreenHandler extends ScreenHandler implements ScreenHandler
 
     public void smith() {
         if (this.getSlot(0).hasStack() && !getUnlickedGem().isEmpty() && this.getSlot(0).getStack().getItem() instanceof Upgradeable) {
-            UpgradeHelper.addStackToUpgradeable(this.getSlot(0).getStack(), getUnlickedGem(), this.getSlot(1).getStack());
-            updateGemSlots(this.getSlot(0).getStack());
+            if (!UpgradeHelper.addStackToUpgradeable(this.getSlot(0).getStack(), getUnlickedGem(), this.getSlot(1).getStack())) return;
+            if (this.getSlot(0).hasStack()) updateGemSlots(this.getSlot(0).getStack());
             context.run((world, pos) -> {
                 world.syncWorldEvent(WorldEvents.SMITHING_TABLE_USED, pos, 0);
             });
@@ -163,7 +168,7 @@ public class SmitherScreenHandler extends ScreenHandler implements ScreenHandler
 
     private ItemStack getUnlickedGem() {
         for (int i = 2; i < this.inventory.size(); i++) {
-            if (!this.getSlot(i).getStack().isEmpty() && !((GemSlot) this.getSlot(i)).isLinked()) {
+            if (((GemSlot) this.getSlot(i)).isEnabled() && !this.getSlot(i).getStack().isEmpty() && !((GemSlot) this.getSlot(i)).isLinked()) {
                 return this.getSlot(i).getStack();
             }
         }
@@ -245,19 +250,21 @@ public class SmitherScreenHandler extends ScreenHandler implements ScreenHandler
     public ItemStack quickMove(PlayerEntity player, int index) {
         ItemStack itemStack = ItemStack.EMPTY;
         Slot slot = (Slot) this.slots.get(index);
-        if (slot != null && slot.hasStack()) {
+        if (slot != null && slot.hasStack() && slot.canTakeItems(player)) {
+            int playerStart = this.inventory.size();
+            int playerEnd = playerStart + 36;
             ItemStack itemStack2 = slot.getStack();
             itemStack = itemStack2.copy();
             if (index == 0) {
-                if (!this.insertItem(itemStack2, 8, 39, true)) {
+                if (!this.insertItem(itemStack2, playerStart, playerEnd, true)) {
                     return ItemStack.EMPTY;
                 }
                 slot.onQuickTransfer(itemStack2, itemStack);
-            } else if (index > 0 && index < 8) {
-                if (!this.insertItem(itemStack2, 8, 39, false)) {
+            } else if (index > 0 && index < playerStart) {
+                if (!this.insertItem(itemStack2, playerStart, playerEnd, false)) {
                     return ItemStack.EMPTY;
                 }
-            } else if (index >= 8 && index < 44) {
+            } else if (index >= playerStart && index < playerEnd) {
                 if (itemStack.isIn(TagInit.BONUS_ITEMS) && !this.insertItem(itemStack2, 1, 2, false)) {
                     return ItemStack.EMPTY;
                 }
@@ -266,7 +273,7 @@ public class SmitherScreenHandler extends ScreenHandler implements ScreenHandler
                         return ItemStack.EMPTY;
                     }
                 } else {
-                    if (itemStack.getItem() instanceof Gem && !this.insertGem(itemStack2, 2, 8)) {
+                    if (itemStack.getItem() instanceof Gem && !this.insertGem(itemStack2, 2, playerStart)) {
                         return ItemStack.EMPTY;
                     }
                 }

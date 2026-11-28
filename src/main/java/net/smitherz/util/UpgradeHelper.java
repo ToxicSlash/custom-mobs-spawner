@@ -51,6 +51,9 @@ public class UpgradeHelper {
         if (gemStack.isEmpty() || !(upgradeable.getItem() instanceof Upgradeable)) {
             return false;
         }
+        if (!(gemStack.getItem() instanceof Gem) && !gemStack.isIn(TagInit.GEMS)) return false;
+        int capacity = getGemSlotSize(upgradeable);
+        if (capacity <= 0 || getGemStacks(upgradeable).count() >= capacity) return false;
         float linkChance = 0.0f;
         if (gemStack.getItem() instanceof Gem gem) {
             if (!gem.canLinkToItemStack(upgradeable)) {
@@ -80,7 +83,7 @@ public class UpgradeHelper {
             hammer.decrement(1);
         }
 
-        if (linkChance >= RANDOM.nextFloat()) {
+        if (linkChance > RANDOM.nextFloat()) {
             NbtCompound nbtCompound = upgradeable.getOrCreateNbt();
             if (!nbtCompound.contains(GEMS_KEY)) {
                 nbtCompound.put(GEMS_KEY, new NbtList());
@@ -88,6 +91,7 @@ public class UpgradeHelper {
 
             NbtList nbtList = nbtCompound.getList(GEMS_KEY, NbtElement.COMPOUND_TYPE);
             ItemStack itemStack2 = gemStack.copy();
+            itemStack2.setCount(1);
             NbtCompound nbtCompound3 = new NbtCompound();
             itemStack2.writeNbt(nbtCompound3);
             nbtList.add(nbtCompound3);
