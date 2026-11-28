@@ -79,9 +79,9 @@ public final class RpgManaSpellEngineCompat {
         }
 
         UUID uuid = serverPlayer.getUuid();
-        long time = serverPlayer.getWorld().getTime();
+        long time = serverPlayer.getServer().getTicks();
         long lastMessageTime = LAST_INSUFFICIENT_MANA_MESSAGE_TICKS.getOrDefault(uuid, Long.MIN_VALUE);
-        if (time - lastMessageTime < INSUFFICIENT_MANA_MESSAGE_INTERVAL_TICKS) {
+        if (lastMessageTime != Long.MIN_VALUE && time >= lastMessageTime && time - lastMessageTime < INSUFFICIENT_MANA_MESSAGE_INTERVAL_TICKS) {
             return;
         }
 

@@ -4,6 +4,9 @@ import com.ashtonthedev.custommobsspawner.compat.RpgManaOverchargeCompat;
 import com.cleannrooster.rpgmana.api.ManaInstance;
 import com.cleannrooster.rpgmana.api.ManaInterface;
 import net.minecraft.entity.attribute.EntityAttribute;
+import com.mojang.authlib.GameProfile;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
@@ -26,6 +29,18 @@ public abstract class RpgManaPersistenceMixin {
     private static final double LEGACY_BASE_MANA_REGEN = 4.0D;
     private static final double TARGET_BASE_MANA_REGEN = 1.0D;
     private static final double ATTRIBUTE_EPSILON = 0.0001D;
+
+    // The dependency's optional clinit hook can miss its constructor in a
+    // remapped production jar. Initialize fresh player attributes before NBT
+    // restoration, which still takes precedence for existing characters.
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void customMobsSpawner$initializeFreshRpgMana(World world, BlockPos pos, float yaw,
+                                                            GameProfile profile, CallbackInfo ci) {
+        PlayerEntity player = (PlayerEntity) (Object) this;
+        if (!world.isClient && player instanceof ManaInterface) {
+            customMobsSpawner$migrateLegacyRpgManaAttributes(player);
+        }
+    }
 
     @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
     private void customMobsSpawner$writeRpgMana(NbtCompound nbt, CallbackInfo ci) {
@@ -71,7 +86,8 @@ public abstract class RpgManaPersistenceMixin {
             double legacyValue,
             double targetValue
     ) {
-        EntityAttribute attribute = Registries.ATTRIBUTE.get(new Identifier("rpgmana", attributePath));
+        EntityAttribute attribute = Registries.ATTRIBUTE.getOrEmpty(new Identifier("rpgmana", attributePath)).orElse(null);
+        if (attribute == null) return;
         EntityAttributeInstance instance = player.getAttributeInstance(attribute);
         if (instance != null && Math.abs(instance.getBaseValue() - legacyValue) <= ATTRIBUTE_EPSILON) {
             instance.setBaseValue(targetValue);

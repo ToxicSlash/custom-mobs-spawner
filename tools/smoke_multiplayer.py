@@ -81,6 +81,9 @@ def main():
             if name == "cast":
                 definition["spell"] = "cmobs_ci_mp:spell_test"
             fixture("skills", name, definition)
+        fixture("skills", "finisher_release", {"trigger": "when_spell_cast", "chance": 1,
+                "spell": "cmobs:sword_finisher", "actions": [
+                    {"type": "effect", "id": "minecraft:luck", "target": "self", "duration": 200}]})
         fixture("custom_mobs", "skill_target", {"entity": "minecraft:sheep",
                 "tags": ["cmobs_ci_skill_target"], "health": 100,
                 "attributes": [{"id": "minecraft:generic.max_health", "base": 100}],
@@ -333,9 +336,22 @@ def main():
                 raise AssertionError("Combo did not expire")
             combo_client(0, "expired")
             print("CMOBS_COMBAT_COMBO_GAIN_MISS_TIMEOUT_SYNC_OK")
-            cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] mana")
-            wait_log(r"CMOBS_MANA_COMPAT_OK", 30)
-            print("CMOBS_COMBAT_MANA_SPEND_RESTORE_OVERCHARGE_OK")
+            # Keep independent integration failures from masking posture/lifecycle regressions.
+            integration_errors = []
+            try:
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] mana")
+                wait_log(r"CMOBS_MANA_COMPAT_OK", 30)
+                print("CMOBS_COMBAT_MANA_SPEND_RESTORE_OVERCHARGE_OK")
+            except (RuntimeError, AssertionError) as exc:
+                integration_errors.append("mana: " + str(exc))
+            try:
+                cmd("tag CMobsA add custom_skill_cmobs_ci_mp_finisher_release")
+                wait_log(r"Added tag")
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] realrelease")
+                wait_log(r"CMOBS_SPELL_ENGINE_RELEASE_API_OK", 30)
+                print("CMOBS_SKILL_REAL_SPELL_ENGINE_RELEASE_OK")
+            except (RuntimeError, AssertionError) as exc:
+                integration_errors.append("Spell Engine release: " + str(exc))
 
             # Real damage pipeline with both connected players. Reset only the
             # disposable fixture's previous synthetic posture states.
@@ -457,6 +473,8 @@ def main():
             else:
                 print("CMOBS_MULTIPLAYER_JVM_EXIT_OK")
             print("CMOBS_MULTIPLAYER_POSTURE_CORE_OK")
+            if integration_errors:
+                raise AssertionError("Integration regressions:\n" + "\n".join(integration_errors))
         finally:
             for proc in reversed(processes):
                 if proc.poll() is None:

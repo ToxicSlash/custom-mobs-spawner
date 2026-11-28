@@ -7,6 +7,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.registry.Registries;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.effect.StatusEffect;
@@ -124,14 +127,27 @@ public final class PostureServerProbe implements ModInitializer {
                     Method spend = api.getMethod("spendMana", double.class);
                     double maximum = ((Number)max.invoke(player)).doubleValue();
                     double initial = ((Number)get.invoke(player)).doubleValue();
-                    double startMana = Math.min(30, maximum / 2);
+                    EntityAttribute manaAttribute = Registries.ATTRIBUTE.get(new Identifier("rpgmana", "mana"));
+                    EntityAttribute regenAttribute = Registries.ATTRIBUTE.get(new Identifier("rpgmana", "manaregen"));
+                    EntityAttributeInstance manaBase = player.getAttributeInstance(manaAttribute);
+                    EntityAttributeInstance regenBase = player.getAttributeInstance(regenAttribute);
+                    System.out.println("CMOBS_MANA_BASE max=" + maximum + " initial=" + initial
+                            + " base=" + (manaBase == null ? "missing" : manaBase.getBaseValue())
+                            + " regen=" + (regenBase == null ? "missing" : regenBase.getBaseValue()));
+                    if (manaBase == null || regenBase == null || Math.abs(manaBase.getBaseValue() - 80) > .01
+                            || Math.abs(regenBase.getBaseValue() - 1) > .01 || maximum < 30)
+                        throw new IllegalStateException("Unexpected fresh player mana attributes");
+                    double startMana = 30;
                     spend.invoke(player, startMana - initial);
+                    double actualStart = ((Number)get.invoke(player)).doubleValue();
+                    if (Math.abs(actualStart - startMana) > .01)
+                        throw new IllegalStateException("Mana setup failed: expected " + startMana + " got " + actualStart);
                     Class<?> ctx = Class.forName(PREFIX + "compat.AmethystRpgManaCompat$ItemCostContext");
                     Object context = ctx.getConstructor(net.minecraft.world.World.class, LivingEntity.class)
                             .newInstance(player.getWorld(), player);
                     Method check = compat.getMethod("checkManaCost", int.class, ctx);
-                    if (!(boolean)check.invoke(null, 20, context) || (boolean)check.invoke(null, 1000, context))
-                        throw new IllegalStateException("Mana affordability mismatch");
+                    if (!(boolean)check.invoke(null, 60, context) || (boolean)check.invoke(null, 61, context))
+                        throw new IllegalStateException("Mana affordability mismatch at " + actualStart + " (cost 60 vs 61)");
                     compat.getMethod("spendMana", int.class, LivingEntity.class).invoke(null, 10, player);
                     double remaining = ((Number)get.invoke(player)).doubleValue();
                     if (Math.abs(remaining - (startMana - 10)) > .01) throw new IllegalStateException("Wrong mana spend " + remaining);
@@ -145,6 +161,31 @@ public final class PostureServerProbe implements ModInitializer {
                     if (Math.abs(charged - cap) > .01) throw new IllegalStateException("Overcharge cap mismatch " + charged + " expected " + cap);
                     spend.invoke(player, initial - charged);
                     System.out.println("CMOBS_MANA_COMPAT_OK " + startMana + " " + remaining + " " + restored + " " + charged);
+                }
+                case "realrelease" -> {
+                    // Invoke Spell Engine's actual release entry point, not CMobs dispatch.
+                    Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");
+                    Class<?> actionClass = Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
+                    Object release = java.util.Arrays.stream(actionClass.getEnumConstants())
+                            .filter(value -> value.toString().equals("RELEASE")).findFirst().orElseThrow();
+                    Identifier id = new Identifier("cmobs", "sword_finisher");
+                    Method cast = helper.getMethod("performSpell", net.minecraft.world.World.class, PlayerEntity.class,
+                            Identifier.class, List.class, actionClass, float.class);
+                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "flow"));
+                    if (flow == null) throw new IllegalStateException("Flow status missing");
+                    player.removeStatusEffect(flow);
+                    player.removeStatusEffect(StatusEffects.LUCK);
+                    if ((boolean)registry.getMethod("canAttemptSpellCast", ServerPlayerEntity.class, Identifier.class)
+                            .invoke(null, player, id))
+                        throw new IllegalStateException("Finisher accepted without Flow");
+                    player.addStatusEffect(new StatusEffectInstance(flow, 1200, 4));
+                    if (!(boolean)registry.getMethod("canAttemptSpellCast", ServerPlayerEntity.class, Identifier.class)
+                            .invoke(null, player, id))
+                        throw new IllegalStateException("Finisher rejected with Flow V");
+                    cast.invoke(null, player.getWorld(), player, id, List.of(player), release, 1.0F);
+                    if (!player.hasStatusEffect(StatusEffects.LUCK))
+                        throw new IllegalStateException("Real Spell Engine release did not trigger tagged skill");
+                    System.out.println("CMOBS_SPELL_ENGINE_RELEASE_API_OK");
                 }
                 case "combatreset" -> {
                     // Isolate the real combat cases from the intentionally long display fixture.
