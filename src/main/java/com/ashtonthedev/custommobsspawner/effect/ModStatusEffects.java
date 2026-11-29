@@ -14,6 +14,7 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffectCategory;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Item;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
@@ -75,7 +76,9 @@ public final class ModStatusEffects {
     private static final float COMBUSTION_CHAIN_CHANCE = 0.10F;
     private static final int COMBUSTION_CHAIN_DURATION_TICKS = 20;
     private static final int COMBUSTION_SMOKE_PARTICLES = 2;
-    private static final Map<UUID, ItemStack> LAST_MAINHAND_STACKS = new ConcurrentHashMap<>();
+    private static final Map<UUID, HeldWeapon> LAST_MAINHAND_STACKS = new ConcurrentHashMap<>();
+
+    private record HeldWeapon(Item item, int count) {}
 
     public static final TagKey<StatusEffect> WEAPON_COMBO_STATUS_EFFECTS = TagKey.of(
             RegistryKeys.STATUS_EFFECT,
@@ -391,19 +394,18 @@ public final class ModStatusEffects {
 
     private static void tickWeaponComboStatusEffects(ServerPlayerEntity player) {
         ItemStack current = player.getMainHandStack();
-        ItemStack previous = LAST_MAINHAND_STACKS.put(player.getUuid(), current.copy());
-        if (previous != null && !mainhandStacksMatch(previous, current)) {
+        Item item = current.isEmpty() ? null : current.getItem();
+        int count = current.isEmpty() ? 0 : current.getCount();
+        UUID uuid = player.getUuid();
+        HeldWeapon previous = LAST_MAINHAND_STACKS.get(uuid);
+        // Original comparison was item identity/count only, not NBT or durability.
+        // Avoid a full stack/NBT copy every tick; allocate only when the key changes.
+        if (previous != null && previous.item() == item && previous.count() == count) return;
+        LAST_MAINHAND_STACKS.put(uuid, new HeldWeapon(item, count));
+        if (previous != null) {
             clearWeaponComboStatusEffects(player);
             ComboHandler.reset(player);
         }
-    }
-
-    private static boolean mainhandStacksMatch(ItemStack previous, ItemStack current) {
-        if (previous.isEmpty() && current.isEmpty()) {
-            return true;
-        }
-        return previous.isOf(current.getItem())
-                && previous.getCount() == current.getCount();
     }
 
     public static void clearWeaponComboStatusEffects(LivingEntity entity) {

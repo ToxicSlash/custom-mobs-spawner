@@ -1,6 +1,7 @@
 package com.ashtonthedev.custommobsspawner.mixin;
 
 import com.ashtonthedev.custommobsspawner.combat.ModAttributes;
+import com.ashtonthedev.custommobsspawner.combat.MeleeAttackContext;
 import com.ashtonthedev.custommobsspawner.skill.CustomSkillRegistry;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -56,13 +57,19 @@ public abstract class PlayerEntityMixin {
         customMobsSpawner$addOptionalAttribute(builder, RPGMANA_MANA_COST, 100.0D);
     }
 
+    @Inject(method = "attack", at = @At("HEAD"))
+    private void customMobsSpawner$beginAttack(Entity target, CallbackInfo ci) {
+        if ((Object) this instanceof ServerPlayerEntity player) {
+            MeleeAttackContext.begin(player, target);
+        }
+    }
+
     @Inject(method = "attack", at = @At("RETURN"))
     private void customMobsSpawner$whenAttacks(Entity target, CallbackInfo ci) {
-        if (target instanceof LivingEntity) {
-            if ((Object) this instanceof ServerPlayerEntity player) {
-                CustomSkillRegistry.markSuccessfulPlayerAttack(player);
-            }
-            CustomSkillRegistry.runAttack((PlayerEntity) (Object) this, target);
+        if ((Object) this instanceof ServerPlayerEntity player
+                && MeleeAttackContext.finish(player, target) && target instanceof LivingEntity) {
+            CustomSkillRegistry.markSuccessfulPlayerAttack(player);
+            CustomSkillRegistry.runAttack(player, target);
         }
     }
 

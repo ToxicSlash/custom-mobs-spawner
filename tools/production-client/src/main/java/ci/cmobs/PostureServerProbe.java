@@ -93,6 +93,23 @@ public final class PostureServerProbe implements ModInitializer {
                     player.attack(living);
                     if (!(living.getHealth() < before)) throw new IllegalStateException("Melee caused no damage");
                 }
+                case "rejectedmelee" -> {
+                    int before = player.hasStatusEffect(StatusEffects.SPEED)
+                            ? player.getStatusEffect(StatusEffects.SPEED).getAmplifier() : -1;
+                    float hp = living.getHealth();
+                    boolean wasInvulnerable = living.isInvulnerable();
+                    try {
+                        living.setInvulnerable(true);
+                        player.attack(living);
+                        int after = player.hasStatusEffect(StatusEffects.SPEED)
+                                ? player.getStatusEffect(StatusEffects.SPEED).getAmplifier() : -1;
+                        if (living.getHealth() != hp || before != after)
+                            throw new IllegalStateException("Rejected hit triggered damage or attack skill: " + before + " -> " + after);
+                    } finally {
+                        living.setInvulnerable(wasInvulnerable);
+                    }
+                    System.out.println("CMOBS_REJECTED_MELEE_NO_PROC_OK");
+                }
                 case "ranged" -> {
                     ArrowEntity arrow = new ArrowEntity(player.getWorld(), player);
                     if (!living.damage(player.getWorld().getDamageSources().arrow(arrow, player), 4))
@@ -308,6 +325,40 @@ public final class PostureServerProbe implements ModInitializer {
                         player.setStackInHand(Hand.MAIN_HAND, original);
                         reset.invoke(null, player);
                         breakChance.setFloat(smitherConfig, originalChance);
+                    }
+                }
+                case "shadowphase" -> {
+                    Class<?> upgrades = Class.forName("net.smitherz.util.UpgradeHelper");
+                    Class<?> combo = Class.forName(PREFIX + "combat.ComboHandler");
+                    ItemStack original = player.getMainHandStack();
+                    ItemStack weapon = new ItemStack(Items.IRON_SWORD);
+                    weapon.getOrCreateNbt().putInt("GemSlots", 1);
+                    ItemStack gem = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_amethyst")));
+                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "shadowflow"));
+                    StatusEffect phase = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "shadowphase"));
+                    Object cfg = Class.forName("net.smitherz.init.ConfigInit").getField("CONFIG").get(null);
+                    Field breakChance = cfg.getClass().getField("linkBreakChance");
+                    float oldChance = breakChance.getFloat(cfg);
+                    try {
+                        breakChance.setFloat(cfg, 0);
+                        if (!(boolean)upgrades.getMethod("addStackToUpgradeable", ItemStack.class, ItemStack.class, ItemStack.class)
+                                .invoke(null, weapon, gem, ItemStack.EMPTY) || weapon.isEmpty())
+                            throw new IllegalStateException("Amethyst socket failed");
+                        player.setStackInHand(Hand.MAIN_HAND, weapon);
+                        player.removeStatusEffect(flow);
+                        player.removeStatusEffect(phase);
+                        player.addStatusEffect(new StatusEffectInstance(flow, 100, 8));
+                        combo.getMethod("increment", ServerPlayerEntity.class, int.class).invoke(null, player, 100);
+                        registry.getMethod("runAttack", LivingEntity.class, Entity.class).invoke(null, player, living);
+                        if (player.hasStatusEffect(flow) || !player.hasStatusEffect(phase))
+                            throw new IllegalStateException("Shadowflow IX did not convert to Shadowphase");
+                        System.out.println("CMOBS_GEM_SHADOWPHASE_TRANSITION_OK");
+                    } finally {
+                        player.removeStatusEffect(flow);
+                        player.removeStatusEffect(phase);
+                        player.setStackInHand(Hand.MAIN_HAND, original);
+                        combo.getMethod("reset", ServerPlayerEntity.class).invoke(null, player);
+                        breakChance.setFloat(cfg, oldChance);
                     }
                 }
                 case "realrelease" -> {

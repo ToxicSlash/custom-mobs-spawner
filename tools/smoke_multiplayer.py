@@ -281,6 +281,9 @@ def main():
             time.sleep(1)
             skill("melee", (0,-1,-1,-1))
             print("CMOBS_SKILL_PLAYER_MELEE_OK")
+            time.sleep(1.1)
+            cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] rejectedmelee")
+            wait_log(r"CMOBS_REJECTED_MELEE_NO_PROC_OK", 30)
             time.sleep(1.2)
             cmd("item replace entity CMobsA weapon.mainhand with minecraft:bow")
             skill("ranged", (1,0,-1,-1))
@@ -368,6 +371,9 @@ def main():
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gemmatrix")
                 wait_log(r"CMOBS_GEM_TIER1_MATRIX_OK", 30)
                 print("CMOBS_COMBAT_ALL_TIER1_GEMS_OK")
+                time.sleep(.5)
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] shadowphase")
+                wait_log(r"CMOBS_GEM_SHADOWPHASE_TRANSITION_OK", 30)
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("Gem matrix: " + str(exc))
             # Real damage pipeline with both connected players. Reset only the

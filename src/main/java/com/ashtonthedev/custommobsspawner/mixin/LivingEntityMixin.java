@@ -1,6 +1,7 @@
 package com.ashtonthedev.custommobsspawner.mixin;
 
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
+import com.ashtonthedev.custommobsspawner.combat.MeleeAttackContext;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.combat.ModAttributes;
@@ -178,6 +179,7 @@ public abstract class LivingEntityMixin {
                 }
                 PlayerParryHandler.applyTakenDamagePostureLoss(player, source, actualLoss);
             }
+            MeleeAttackContext.recordDamageSuccess((LivingEntity) (Object) this, source);
             ComboHandler.recordDamageSuccess((LivingEntity) (Object) this, source);
             customMobsSpawner$runRangedHitSkill(source);
             customMobsSpawner$runRangedWeaponAttackSkill(source);
