@@ -251,6 +251,65 @@ public final class PostureServerProbe implements ModInitializer {
                         breakChance.setFloat(smitherConfig, originalChance);
                     }
                 }
+                case "gemmatrix" -> {
+                    // Exercise production player skills at a guaranteed proc
+                    // threshold using normal combo scaling, not modified JSON.
+                    Class<?> upgrades = Class.forName("net.smitherz.util.UpgradeHelper");
+                    Method add = upgrades.getMethod("addStackToUpgradeable", ItemStack.class, ItemStack.class, ItemStack.class);
+                    Class<?> comboClass = Class.forName(PREFIX + "combat.ComboHandler");
+                    Method reset = comboClass.getMethod("reset", ServerPlayerEntity.class);
+                    Method increment = comboClass.getMethod("increment", ServerPlayerEntity.class, int.class);
+                    Method attack = registry.getMethod("runAttack", LivingEntity.class, Entity.class);
+                    Method ranged = registry.getMethod("runRangedHit", ServerPlayerEntity.class, LivingEntity.class);
+                    Object smitherConfig = Class.forName("net.smitherz.init.ConfigInit").getField("CONFIG").get(null);
+                    Field breakChance = smitherConfig.getClass().getField("linkBreakChance");
+                    float originalChance = breakChance.getFloat(smitherConfig);
+                    String[][] cases = {
+                        {"ruby", "bloodlust"}, {"sapphire", "mana_ward"},
+                        {"diamond", "resolve"}, {"emerald", "verdant_growth"},
+                        {"citrine", "static"}, {"amethyst", "shadowflow"},
+                        {"topaz", "kindle", "combustion"}, {"tanzanite", "", "soulchill"},
+                        {"jade", "focus"}
+                    };
+                    ItemStack original = player.getMainHandStack();
+                    try {
+                        breakChance.setFloat(smitherConfig, 0);
+                        for (String[] entry : cases) {
+                            String type = entry[0];
+                            StatusEffect selfEffect = entry[1].isEmpty() ? null : Registries.STATUS_EFFECT.get(new Identifier("cmobs", entry[1]));
+                            StatusEffect targetEffect = entry.length == 3 ? Registries.STATUS_EFFECT.get(new Identifier("cmobs", entry[2])) : null;
+                            if ((!entry[1].isEmpty() && selfEffect == null) || (entry.length == 3 && targetEffect == null))
+                                throw new IllegalStateException("Missing registered effect for " + type);
+                            if (selfEffect != null) player.removeStatusEffect(selfEffect);
+                            if (targetEffect != null) living.removeStatusEffect(targetEffect);
+                            reset.invoke(null, player);
+                            increment.invoke(null, player, 100);
+                            boolean bow = type.equals("jade");
+                            ItemStack test = new ItemStack(bow ? Items.BOW : Items.IRON_SWORD);
+                            test.getOrCreateNbt().putInt("GemSlots", 1);
+                            player.setStackInHand(Hand.MAIN_HAND, test);
+                            if (bow) ranged.invoke(null, player, living); else attack.invoke(null, player, living);
+                            if ((selfEffect != null && player.hasStatusEffect(selfEffect))
+                                    || (targetEffect != null && living.hasStatusEffect(targetEffect)))
+                                throw new IllegalStateException("Unsocketed weapon triggered " + type);
+                            ItemStack gem = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_" + type)));
+                            if (gem.isEmpty() || !(boolean)add.invoke(null, test, gem, ItemStack.EMPTY))
+                                throw new IllegalStateException("Could not socket " + type);
+                            if (bow) ranged.invoke(null, player, living); else attack.invoke(null, player, living);
+                            if ((selfEffect != null && !player.hasStatusEffect(selfEffect))
+                                    || (targetEffect != null && !living.hasStatusEffect(targetEffect)))
+                                throw new IllegalStateException("Socketed gem skill did not activate: " + type);
+                            if (selfEffect != null) player.removeStatusEffect(selfEffect);
+                            if (targetEffect != null) living.removeStatusEffect(targetEffect);
+                            System.out.println("CMOBS_GEM_TIER1_OK " + type);
+                        }
+                        System.out.println("CMOBS_GEM_TIER1_MATRIX_OK");
+                    } finally {
+                        player.setStackInHand(Hand.MAIN_HAND, original);
+                        reset.invoke(null, player);
+                        breakChance.setFloat(smitherConfig, originalChance);
+                    }
+                }
                 case "realrelease" -> {
                     // Invoke Spell Engine's actual release entry point, not CMobs dispatch.
                     Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");

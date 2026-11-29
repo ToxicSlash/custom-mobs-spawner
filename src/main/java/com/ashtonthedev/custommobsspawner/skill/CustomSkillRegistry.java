@@ -992,7 +992,7 @@ public final class CustomSkillRegistry {
         }
 
         PendingSkillKey key = new PendingSkillKey(entity.getUuid(), skill.id());
-        long time = world.getTime();
+        long time = world.getServer().getTicks();
         long previous = LAST_SPELL_PROC_ROLL_TICKS.getOrDefault(key, Long.MIN_VALUE);
         if (previous != Long.MIN_VALUE && time - previous < intervalTicks) {
             return false;
@@ -1182,8 +1182,9 @@ public final class CustomSkillRegistry {
         NbtList gems = stackNbt.getList("Gems", NbtElement.COMPOUND_TYPE);
         for (int i = 0; i < gems.size(); i++) {
             NbtCompound gemNbt = gems.getCompound(i);
+            ItemStack gemStack = ItemStack.fromNbt(gemNbt);
             String gemId = gemNbt.getString("id");
-            if (gemId.isEmpty()) {
+            if (gemStack.isEmpty() || gemId.isEmpty()) {
                 continue;
             }
             if (requiredId != null && !requiredId.equals(gemId)) {

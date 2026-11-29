@@ -362,6 +362,14 @@ def main():
                 print("CMOBS_COMBAT_SMITHERZ_RUBY_ATTRIBUTE_SKILL_OK")
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("SmitherZ: " + str(exc))
+            try:
+                # Ruby's prior deterministic Bloodlust test can leave a short cooldown.
+                time.sleep(.5)
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gemmatrix")
+                wait_log(r"CMOBS_GEM_TIER1_MATRIX_OK", 30)
+                print("CMOBS_COMBAT_ALL_TIER1_GEMS_OK")
+            except (RuntimeError, AssertionError) as exc:
+                integration_errors.append("Gem matrix: " + str(exc))
             # Real damage pipeline with both connected players. Reset only the
             # disposable fixture's previous synthetic posture states.
             for player, peer in (("CMobsA", "CMobsB"), ("CMobsB", "CMobsA")):
