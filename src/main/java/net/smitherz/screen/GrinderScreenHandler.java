@@ -140,29 +140,31 @@ public class GrinderScreenHandler extends ScreenHandler implements ScreenHandler
     public ItemStack quickMove(PlayerEntity player, int slotId) {
         ItemStack itemStack = ItemStack.EMPTY;
         Slot slot = (Slot) this.slots.get(slotId);
-        if (slot != null && slot.hasStack()) {
+        if (slot != null && slot.hasStack() && slot.canTakeItems(player)) {
             ItemStack itemStack2 = slot.getStack();
             itemStack = itemStack2.copy();
             ItemStack itemStack3 = this.input.getStack(0);
-            ItemStack itemStack4 = this.input.getStack(1);
             if (slotId == 2) {
                 if (!this.insertItem(itemStack2, 3, 39, true)) {
                     return ItemStack.EMPTY;
                 }
                 slot.onQuickTransfer(itemStack2, itemStack);
             } else {
-                if (slotId == 0 || slotId == 1 ? !this.insertItem(itemStack2, 3, 39, false)
-                        : (itemStack3.isEmpty() || itemStack4.isEmpty() ? !this.insertItem(itemStack2, 0, 2, false)
-                                : (slotId >= 3 && slotId < 30 ? !this.insertItem(itemStack2, 30, 39, false) : slotId >= 30 && slotId < 39 && !this.insertItem(itemStack2, 3, 30, false)))) {
-                    return ItemStack.EMPTY;
+                // Use exactly one transfer path. Never assign the source
+                // ItemStack directly into a second inventory slot.
+                boolean moved;
+                if (slotId == 0 || slotId == 1) {
+                    moved = this.insertItem(itemStack2, 3, 39, false);
+                } else if (itemStack2.isIn(TagInit.EXTRACTION_ITEMS)) {
+                    moved = this.insertItem(itemStack2, 1, 2, false);
+                } else if (itemStack2.getItem() instanceof Upgradeable && itemStack3.isEmpty()) {
+                    moved = this.insertItem(itemStack2, 0, 1, false);
+                } else if (slotId < 30) {
+                    moved = this.insertItem(itemStack2, 30, 39, false);
+                } else {
+                    moved = this.insertItem(itemStack2, 3, 30, false);
                 }
-
-                if (itemStack2.isIn(TagInit.EXTRACTION_ITEMS) && this.insertItem(itemStack2, 1, 2, false)) {
-                    return ItemStack.EMPTY;
-                } else if (this.input.getStack(0).isEmpty() && itemStack2.getItem() instanceof Upgradeable) {
-                    this.input.setStack(0, itemStack2);
-                    return ItemStack.EMPTY;
-                }
+                if (!moved) return ItemStack.EMPTY;
             }
             if (itemStack2.isEmpty()) {
                 slot.setStack(ItemStack.EMPTY);

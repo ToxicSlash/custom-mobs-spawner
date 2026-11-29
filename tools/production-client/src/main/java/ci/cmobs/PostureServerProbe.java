@@ -9,6 +9,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.attribute.EntityAttribute;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.registry.Registries;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
@@ -199,6 +201,16 @@ public final class PostureServerProbe implements ModInitializer {
                                 || ((ItemStack)extracted.get(1)).getCount() != 1
                                 || ((java.util.stream.Stream<?>)gems.invoke(null, (ItemStack)extracted.get(0))).count() != 0)
                             throw new IllegalStateException("Extraction did not return one gem and empty socket");
+                        // A hammer extracts exactly the last gem; a no-hammer
+                        // extraction clears all compound entries, without changing the input.
+                        if (!(boolean)add.invoke(null, weapon, diamond, ItemStack.EMPTY) || diamond.getCount() != 1)
+                            throw new IllegalStateException("Second socket failed");
+                        ItemStack hammer = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "extraction_hammer_1")));
+                        List<?> single = (List<?>)remove.invoke(null, weapon, hammer);
+                        if (single.size() != 2 || !((ItemStack)single.get(1)).isOf(diamond.getItem())
+                                || ((java.util.stream.Stream<?>)gems.invoke(null, (ItemStack)single.get(0))).count() != 1
+                                || ((java.util.stream.Stream<?>)gems.invoke(null, weapon)).count() != 2)
+                            throw new IllegalStateException("Single extraction changed input or removed wrong gem");
                         // Exercise real grinder result take callback with an inventory-backed player.
                         int prior = player.getInventory().count(ruby.getItem());
                         ScreenHandler grinder = (ScreenHandler)Class.forName("net.smitherz.screen.GrinderScreenHandler")
@@ -211,6 +223,30 @@ public final class PostureServerProbe implements ModInitializer {
                         if (player.getInventory().count(ruby.getItem()) != prior + 1)
                             throw new IllegalStateException("Grinder callback lost extracted gem");
                         System.out.println("CMOBS_SMITHERZ_SOCKET_EXTRACTION_OK");
+                        // Real attribute modifiers from the actual tier-one ruby.
+                        ItemStack plain = new ItemStack(Items.IRON_SWORD);
+                        double rubyBonus = roundtrip.getAttributeModifiers(EquipmentSlot.MAINHAND)
+                                .get(EntityAttributes.GENERIC_ATTACK_DAMAGE).stream()
+                                .filter(mod -> mod.getOperation() == net.minecraft.entity.attribute.EntityAttributeModifier.Operation.MULTIPLY_BASE)
+                                .mapToDouble(net.minecraft.entity.attribute.EntityAttributeModifier::getValue).sum();
+                        double plainBonus = plain.getAttributeModifiers(EquipmentSlot.MAINHAND)
+                                .get(EntityAttributes.GENERIC_ATTACK_DAMAGE).stream()
+                                .filter(mod -> mod.getOperation() == net.minecraft.entity.attribute.EntityAttributeModifier.Operation.MULTIPLY_BASE)
+                                .mapToDouble(net.minecraft.entity.attribute.EntityAttributeModifier::getValue).sum();
+                        if (Math.abs(rubyBonus - plainBonus - .08) > .0001)
+                            throw new IllegalStateException("Ruby attack modifier mismatch: " + rubyBonus + " vs " + plainBonus);
+                        System.out.println("CMOBS_SMITHERZ_RUBY_ATTRIBUTE_OK");
+                        player.setStackInHand(Hand.MAIN_HAND, roundtrip);
+                        StatusEffect bloodlust = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "bloodlust"));
+                        if (bloodlust == null) throw new IllegalStateException("Bloodlust missing");
+                        player.addStatusEffect(new StatusEffectInstance(bloodlust, 200, 0));
+                        ((Map<UUID, Double>)getField(handler, "POSTURE_DAMAGE", null)).put(player.getUuid(), 10.0);
+                        registry.getMethod("runAttack", LivingEntity.class, Entity.class).invoke(null, player, living);
+                        double after = number("POSTURE_DAMAGE", player.getUuid());
+                        if (Math.abs(after - 5) > .01) throw new IllegalStateException("Ruby bloodlust posture heal expected 5, got " + after);
+                        player.removeStatusEffect(bloodlust);
+                        player.setStackInHand(Hand.MAIN_HAND, plain);
+                        System.out.println("CMOBS_SMITHERZ_RUBY_SKILL_OK");
                     } finally {
                         breakChance.setFloat(smitherConfig, originalChance);
                     }

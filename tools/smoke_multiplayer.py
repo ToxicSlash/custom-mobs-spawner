@@ -357,6 +357,9 @@ def main():
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gems")
                 wait_log(r"CMOBS_SMITHERZ_SOCKET_EXTRACTION_OK", 30)
                 print("CMOBS_COMBAT_SMITHERZ_SOCKET_EXTRACTION_OK")
+                wait_log(r"CMOBS_SMITHERZ_RUBY_ATTRIBUTE_OK", 30)
+                wait_log(r"CMOBS_SMITHERZ_RUBY_SKILL_OK", 30)
+                print("CMOBS_COMBAT_SMITHERZ_RUBY_ATTRIBUTE_SKILL_OK")
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("SmitherZ: " + str(exc))
             # Real damage pipeline with both connected players. Reset only the

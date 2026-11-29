@@ -144,7 +144,7 @@ public class UpgradeHelper {
                 return list;
             } else {
                 List<ItemStack> list = new ArrayList<ItemStack>();
-                NbtList nbtList = itemStack2.getNbt().getList(GEMS_KEY, 9);
+                NbtList nbtList = itemStack2.getNbt().getList(GEMS_KEY, NbtElement.COMPOUND_TYPE);
                 for (int i = 0; i < nbtList.size(); i++) {
                     ItemStack stack = ItemStack.fromNbt(nbtList.getCompound(i));
                     if (stack.getItem() instanceof Gem gem) {
