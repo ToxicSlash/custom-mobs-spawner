@@ -467,14 +467,25 @@ def main():
                         wait(r"Summoned new Sheep", 20)
                     count("@e[tag=cmobs_ci_profile]", 80)
                     def profile(label):
+                        debug = run / "debug"
+                        previous = set(debug.rglob("*")) if debug.exists() else set()
                         cmd("debug start")
-                        wait(r"(?i)started debug profiling", 20)
-                        time.sleep(10)
-                        cmd("debug stop")
-                        line = wait(r"(?i)stopped debug profiling", 30)
+                        wait(r"(?i)started (?:tick|debug) profiling", 20)
+                        try:
+                            time.sleep(10)
+                        finally:
+                            cmd("debug stop")
+                            line = wait(r"(?i)stopped (?:tick|debug) profiling", 30)
                         print("CMOBS_PERF_PROFILE", label, line.strip(), flush=True)
-                        if (run / "debug").is_dir():
-                            shutil.copytree(run / "debug", OUT / ("profile-" + label), dirs_exist_ok=True)
+                        # Keep distinct raw reports instead of copying the
+                        # earlier control archive into each later phase.
+                        reports = [p for p in debug.rglob("*") if p.is_file() and p not in previous]
+                        if not reports:
+                            raise AssertionError("Profiler produced no report for " + label)
+                        for report in reports:
+                            destination = OUT / ("profile-" + label) / report.relative_to(debug)
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(report, destination)
                     profile("80-untagged")
                     cmd("tag @e[tag=cmobs_ci_profile] add custom_skill_cmobs_ci_profile_timed")
                     wait(r"Added tag", 20)

@@ -512,17 +512,24 @@ public final class CustomSkillRegistry {
         if (TIMED_SKILL_ENTITIES.isEmpty()) {
             return;
         }
+        // Determine interval eligibility once per world tick, preserving skill
+        // and entity order rather than repeating modulo for every entity.
+        List<CustomSkillDefinition> dueSkills = null;
+        for (CustomSkillDefinition skill : timedSkills) {
+            if (time % Math.max(1, skill.intervalTicks()) == 0) {
+                if (dueSkills == null) dueSkills = new ArrayList<>();
+                dueSkills.add(skill);
+            }
+        }
+        if (dueSkills == null) return;
 
         for (UUID entityId : TIMED_SKILL_ENTITIES) {
             Entity entity = world.getEntity(entityId);
             if (!(entity instanceof LivingEntity living) || !living.isAlive()) {
                 continue;
             }
-            for (CustomSkillDefinition skill : timedSkills) {
+            for (CustomSkillDefinition skill : dueSkills) {
                 if (!living.getCommandTags().contains(tagFor(skill.id()))) {
-                    continue;
-                }
-                if (time % Math.max(1, skill.intervalTicks()) != 0) {
                     continue;
                 }
                 if (!isOnCooldown(living, skill)) {
@@ -543,8 +550,11 @@ public final class CustomSkillRegistry {
     }
 
     private static void registerTimedSkillEntity(Entity entity, List<CustomSkillDefinition> timedSkills) {
-        if (timedSkills.isEmpty() || !(entity instanceof LivingEntity living)
-                || !living.isAlive() || living.getCommandTags().isEmpty()) return;
+        if (timedSkills.isEmpty() || !(entity instanceof LivingEntity living)) return;
+        if (!living.isAlive() || living.getCommandTags().isEmpty()) {
+            TIMED_SKILL_ENTITIES.remove(living.getUuid());
+            return;
+        }
         for (CustomSkillDefinition skill : timedSkills) {
             if (living.getCommandTags().contains(tagFor(skill.id()))) {
                 TIMED_SKILL_ENTITIES.add(living.getUuid());
@@ -1659,20 +1669,19 @@ public final class CustomSkillRegistry {
         }
 
         Vec3d lockedDirection = lockedTelegraphDirection(entity, skill.json());
+        int totalDelayTicks = steps.get(steps.size() - 1).delayTicks();
+        // Register before the immediate action. If it cancels the owner,
+        // cancelFor can remove the actual pending entry rather than miss it.
+        if (totalDelayTicks > 0) {
+            PENDING_SKILLS.put(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), false, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
+        }
         if (cooldownOnStart(skill)) {
             applyCooldowns(entity, skill);
         }
         runDueTelegraphSteps(world, entity, steps, 0, source, sourceDamageAmount, lockedDirection);
-
-        int totalDelayTicks = steps.get(steps.size() - 1).delayTicks();
-        if (totalDelayTicks <= 0) {
-            if (!cooldownOnStart(skill)) {
-                applyCooldowns(entity, skill);
-            }
-            return true;
+        if (totalDelayTicks <= 0 && !cooldownOnStart(skill)) {
+            applyCooldowns(entity, skill);
         }
-
-        PENDING_SKILLS.put(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), false, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
         return true;
     }
 

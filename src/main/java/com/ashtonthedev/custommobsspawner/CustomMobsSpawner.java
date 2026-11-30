@@ -97,18 +97,39 @@ public class CustomMobsSpawner implements ModInitializer {
         });
         ServerTickEvents.START_SERVER_TICK.register(ModStatusEffects::tickServer);
         ServerTickEvents.END_WORLD_TICK.register(world -> {
-            ExtraSpawnTicker.tick(world);
-            CustomMobData.tickSpawnStands(world);
-            CustomSkillRegistry.tickTimed(world);
+            var profiler = world.getProfiler();
+            profiler.push("cmobs_world");
+            profiler.push("extra_spawn");
+            try {
+                ExtraSpawnTicker.tick(world);
+                profiler.swap("spawn_stands");
+                CustomMobData.tickSpawnStands(world);
+                profiler.swap("timed_skills");
+                CustomSkillRegistry.tickTimed(world);
+            } finally {
+                profiler.pop();
+                profiler.pop();
+            }
         });
         if (FabricLoader.getInstance().isModLoaded("botania") && FabricLoader.getInstance().isModLoaded("rpgmana")) {
             ServerTickEvents.END_WORLD_TICK.register(BotaniaManaPoolRpgManaCompat::tickWorld);
         }
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            ComboHandler.tick(server);
-            CustomSkillRegistry.tickCooldowns(server);
-            PlayerParryHandler.tickCooldowns(server);
-            MobPostureHandler.tick(server);
+            var profiler = server.getProfiler();
+            profiler.push("cmobs_server");
+            profiler.push("combos");
+            try {
+                ComboHandler.tick(server);
+                profiler.swap("skills");
+                CustomSkillRegistry.tickCooldowns(server);
+                profiler.swap("player_posture");
+                PlayerParryHandler.tickCooldowns(server);
+                profiler.swap("mob_posture");
+                MobPostureHandler.tick(server);
+            } finally {
+                profiler.pop();
+                profiler.pop();
+            }
         });
     }
 }
