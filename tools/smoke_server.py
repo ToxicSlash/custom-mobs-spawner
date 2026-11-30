@@ -467,8 +467,8 @@ def main():
                         wait(r"Summoned new Sheep", 20)
                     count("@e[tag=cmobs_ci_profile]", 80)
                     def profile(label):
-                        debug = run / "debug"
-                        previous = set(debug.rglob("*")) if debug.exists() else set()
+                        # /debug reports tick rate; /perf is the dedicated
+                        # server archive producer. Do not assume /debug writes a file.
                         cmd("debug start")
                         wait(r"(?i)started (?:tick|debug) profiling", 20)
                         try:
@@ -477,16 +477,42 @@ def main():
                             cmd("debug stop")
                             line = wait(r"(?i)stopped (?:tick|debug) profiling", 30)
                         print("CMOBS_PERF_PROFILE", label, line.strip(), flush=True)
-                        # Keep distinct raw reports instead of copying the
-                        # earlier control archive into each later phase.
-                        reports = [p for p in debug.rglob("*") if p.is_file() and p not in previous]
-                        if not reports:
-                            raise AssertionError("Profiler produced no report for " + label)
-                        for report in reports:
-                            destination = OUT / ("profile-" + label) / report.relative_to(debug)
-                            destination.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(report, destination)
-                    profile("80-untagged")
+                        debug = run / "debug"
+                        previous = set(debug.rglob("*.zip")) if debug.exists() else set()
+                        cmd("perf start")
+                        wait(r"(?i)started .*performance profiling", 30)
+                        wait(r"(?i)stopped performance profiling", 40)
+                        wait(r"(?i)created debug report|failed to create debug report", 60)
+                        # Archive completion can be asynchronous. Wait for a new,
+                        # readable ZIP with its actual server profiling payload.
+                        deadline = time.monotonic() + 30
+                        while True:
+                            for report in debug.rglob("*.zip"):
+                                if report in previous:
+                                    continue
+                                try:
+                                    with zipfile.ZipFile(report) as archive:
+                                        entries = [name for name in archive.namelist()
+                                                   if name.endswith("/profiling.txt") or name == "profiling.txt"]
+                                        if not entries or archive.testzip() is not None:
+                                            continue
+                                        raw = archive.read(entries[0]).decode("utf-8", errors="replace")
+                                    destination = OUT / ("profile-" + label)
+                                    destination.mkdir(parents=True, exist_ok=True)
+                                    shutil.copy2(report, destination / report.name)
+                                    (destination / "profiling.txt").write_text(raw, encoding="utf-8")
+                                    (destination / "tps.txt").write_text(line.strip(), encoding="utf-8")
+                                    print("CMOBS_PERF_ARCHIVE_OK", label, report.name, flush=True)
+                                    return
+                                except (OSError, zipfile.BadZipFile):
+                                    continue
+                            if time.monotonic() >= deadline:
+                                raise AssertionError("No readable performance archive for " + label)
+                            time.sleep(.5)
+                    try:
+                        profile("80-untagged")
+                    except (AssertionError, RuntimeError) as exc:
+                        errors.append("Untagged profiling: " + str(exc))
                     cmd("tag @e[tag=cmobs_ci_profile] add custom_skill_cmobs_ci_profile_timed")
                     wait(r"Added tag", 20)
                     deadline = time.monotonic() + 15
@@ -502,6 +528,7 @@ def main():
                                 break
                             raise AssertionError("Timed command-tag discovery missed profile entities: " + line.strip())
                         time.sleep(.5)
+                    print("CMOBS_TIMED_COMMAND_TAG_DISCOVERY_OK")
                     profile("80-timed")
                     print("CMOBS_TIMED_DISCOVERY_PROFILE_OK")
                 except (AssertionError, RuntimeError) as exc:

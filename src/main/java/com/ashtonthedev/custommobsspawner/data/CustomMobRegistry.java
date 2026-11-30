@@ -45,6 +45,7 @@ public final class CustomMobRegistry {
             EntityAttributes.GENERIC_ATTACK_DAMAGE, EntityAttributes.GENERIC_MOVEMENT_SPEED,
             EntityAttributes.GENERIC_ARMOR, EntityAttributes.GENERIC_FOLLOW_RANGE);
     private static final Map<Identifier, CustomMobDefinition> DEFINITIONS = new ConcurrentHashMap<>();
+    private static volatile Map<String, CustomMobDefinition> DEFINITIONS_BY_TAG = Map.of();
 
     private CustomMobRegistry() {
     }
@@ -54,6 +55,12 @@ public final class CustomMobRegistry {
         for (CustomMobDefinition definition : definitions) {
             DEFINITIONS.put(definition.id(), definition);
         }
+        // Match the existing iteration precedence for colliding normalized IDs.
+        Map<String, CustomMobDefinition> byTag = new LinkedHashMap<>();
+        for (CustomMobDefinition definition : DEFINITIONS.values()) {
+            byTag.putIfAbsent(customMobTag(definition.id()), definition);
+        }
+        DEFINITIONS_BY_TAG = java.util.Collections.unmodifiableMap(byTag);
     }
 
     public static Optional<CustomMobDefinition> get(Identifier id) {
@@ -273,12 +280,21 @@ public final class CustomMobRegistry {
     }
 
     private static Optional<CustomMobDefinition> definitionFor(Entity entity) {
-        for (CustomMobDefinition definition : DEFINITIONS.values()) {
-            if (entity.getCommandTags().contains(customMobTag(definition.id()))) {
-                return Optional.of(definition);
+        Map<String, CustomMobDefinition> index = DEFINITIONS_BY_TAG;
+        Set<String> tags = entity.getCommandTags();
+        CustomMobDefinition found = null;
+        for (String tag : tags) {
+            CustomMobDefinition candidate = index.get(tag);
+            if (candidate == null) continue;
+            if (found != null && found != candidate) {
+                // Preserve the old precedence for unusual multi-definition tags.
+                for (Map.Entry<String, CustomMobDefinition> entry : index.entrySet()) {
+                    if (tags.contains(entry.getKey())) return Optional.of(entry.getValue());
+                }
             }
+            found = candidate;
         }
-        return Optional.empty();
+        return Optional.ofNullable(found);
     }
 
     private static void applyPehkuiScales(Entity entity, Identifier definitionId, JsonObject json) {
