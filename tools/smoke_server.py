@@ -174,6 +174,7 @@ def main():
             skill("telegraph", "when_hurt", [effect("haste")],
                   telegraph=[{"delay_ticks": 0, "actions": [effect("glowing")]},
                              {"delay_ticks": 20, "actions": [effect("speed")]}], cooldown_ticks=100)
+            skill("profile_timed", "timed", [effect("glowing")], interval_ticks=20)
             skilled("telegraph", "telegraph")
             skilled("projectile", "projectile")
             skilled("expiry", "expiry")
@@ -457,6 +458,46 @@ def main():
                 except (AssertionError, RuntimeError) as exc:
                     errors.append("telegraph: " + str(exc))
                     print("CMOBS_SKILL_TEST_FAILED telegraph", exc, flush=True)
+
+            # Fixed population: control and timed skills on the same server.
+            if not ice:
+                try:
+                    for n in range(80):
+                        cmd(f'summon minecraft:sheep {n % 8} 270 {n // 8} {{NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Tags:["cmobs_ci_profile"]}}')
+                        wait(r"Summoned new Sheep", 20)
+                    count("@e[tag=cmobs_ci_profile]", 80)
+                    def profile(label):
+                        cmd("debug start")
+                        wait(r"(?i)started debug profiling", 20)
+                        time.sleep(10)
+                        cmd("debug stop")
+                        line = wait(r"(?i)stopped debug profiling", 30)
+                        print("CMOBS_PERF_PROFILE", label, line.strip(), flush=True)
+                        if (run / "debug").is_dir():
+                            shutil.copytree(run / "debug", OUT / ("profile-" + label), dirs_exist_ok=True)
+                    profile("80-untagged")
+                    cmd("tag @e[tag=cmobs_ci_profile] add custom_skill_cmobs_ci_profile_timed")
+                    wait(r"Added tag", 20)
+                    deadline = time.monotonic() + 15
+                    while True:
+                        cmd("execute if entity @e[tag=cmobs_ci_profile,nbt={ActiveEffects:[{Id:24b}]}]")
+                        line = wait(r"Test failed|Test passed, count: \d+", 20)
+                        if "Test passed, count: 80" in line:
+                            break
+                        if time.monotonic() >= deadline:
+                            cmd("execute if entity @e[tag=cmobs_ci_profile,nbt={ActiveEffects:[{Id:24}]}]")
+                            line = wait(r"Test failed|Test passed, count: \d+", 20)
+                            if "Test passed, count: 80" in line:
+                                break
+                            raise AssertionError("Timed command-tag discovery missed profile entities: " + line.strip())
+                        time.sleep(.5)
+                    profile("80-timed")
+                    print("CMOBS_TIMED_DISCOVERY_PROFILE_OK")
+                except (AssertionError, RuntimeError) as exc:
+                    errors.append("Timed discovery/profile: " + str(exc))
+                finally:
+                    cmd("kill @e[tag=cmobs_ci_profile]")
+                    wait(r"Killed|No entity was found", 20)
 
             # Explicit chunk unload/reload outside the world's spawn tickets.
             # Keep the same UUID and persisted NBT, not a newly summoned replacement.

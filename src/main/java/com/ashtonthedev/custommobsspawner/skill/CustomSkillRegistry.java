@@ -104,6 +104,8 @@ public final class CustomSkillRegistry {
     private static final Map<UUID, Long> SUCCESSFUL_PLAYER_ATTACK_TICKS = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> PENDING_FAILED_ATTACK_TICKS = new ConcurrentHashMap<>();
     private static final Set<UUID> TIMED_SKILL_ENTITIES = ConcurrentHashMap.newKeySet();
+    private static final Set<RegistryKey<World>> TIMED_DISCOVERED_WORLDS = ConcurrentHashMap.newKeySet();
+    private static final Map<Identifier, String> SKILL_TAGS = new ConcurrentHashMap<>();
     private static final Set<String> MISSING_SOUND_WARNINGS = ConcurrentHashMap.newKeySet();
     private static final Set<String> MISSING_PARTICLE_WARNINGS = ConcurrentHashMap.newKeySet();
     private static final Set<String> ACTION_WARNINGS = ConcurrentHashMap.newKeySet();
@@ -176,12 +178,15 @@ public final class CustomSkillRegistry {
         SUCCESSFUL_PLAYER_ATTACK_TICKS.clear();
         PENDING_FAILED_ATTACK_TICKS.clear();
         TIMED_SKILL_ENTITIES.clear();
+        TIMED_DISCOVERED_WORLDS.clear();
+        SKILL_TAGS.clear();
         MISSING_SOUND_WARNINGS.clear();
         MISSING_PARTICLE_WARNINGS.clear();
         ACTION_WARNINGS.clear();
         Map<SkillTrigger, List<CustomSkillDefinition>> byTrigger = new EnumMap<>(SkillTrigger.class);
         for (CustomSkillDefinition skill : skills) {
             SKILLS.put(skill.id(), skill);
+            SKILL_TAGS.put(skill.id(), buildSkillTag(skill.id()));
             byTrigger.computeIfAbsent(skill.trigger(), ignored -> new ArrayList<>()).add(skill);
             if (skill.playerSkill()) {
                 PLAYER_SKILLS.add(skill.id());
@@ -500,7 +505,8 @@ public final class CustomSkillRegistry {
         }
         long time = world.getTime();
         attachPlayerSkills(world);
-        if (TIMED_SKILL_ENTITIES.isEmpty() || time % 100 == 0) {
+        // Normal spawns register on load; periodic discovery also handles direct /tag edits.
+        if (TIMED_DISCOVERED_WORLDS.add(world.getRegistryKey()) || world.getServer().getTicks() % 100 == 0) {
             registerLoadedTimedSkillEntities(world, timedSkills);
         }
         if (TIMED_SKILL_ENTITIES.isEmpty()) {
@@ -528,16 +534,24 @@ public final class CustomSkillRegistry {
 
     private static void registerLoadedTimedSkillEntities(ServerWorld world, List<CustomSkillDefinition> timedSkills) {
         for (Entity entity : world.iterateEntities()) {
-            if (!(entity instanceof LivingEntity living) || !living.isAlive()) {
-                continue;
-            }
-            for (CustomSkillDefinition skill : timedSkills) {
-                if (living.getCommandTags().contains(tagFor(skill.id()))) {
-                    TIMED_SKILL_ENTITIES.add(living.getUuid());
-                    break;
-                }
+            registerTimedSkillEntity(entity, timedSkills);
+        }
+    }
+
+    public static void registerTimedSkillEntity(Entity entity) {
+        registerTimedSkillEntity(entity, skillsFor(SkillTrigger.TIMED));
+    }
+
+    private static void registerTimedSkillEntity(Entity entity, List<CustomSkillDefinition> timedSkills) {
+        if (timedSkills.isEmpty() || !(entity instanceof LivingEntity living)
+                || !living.isAlive() || living.getCommandTags().isEmpty()) return;
+        for (CustomSkillDefinition skill : timedSkills) {
+            if (living.getCommandTags().contains(tagFor(skill.id()))) {
+                TIMED_SKILL_ENTITIES.add(living.getUuid());
+                return;
             }
         }
+        TIMED_SKILL_ENTITIES.remove(living.getUuid());
     }
 
     public static void tickCooldowns(MinecraftServer server) {
@@ -591,7 +605,7 @@ public final class CustomSkillRegistry {
 
     private static void cleanupTimedSkillEntities(MinecraftServer server) {
         if (TIMED_SKILL_ENTITIES.isEmpty()
-                || server.getOverworld().getTime() % TIMED_SKILL_ENTITY_CLEANUP_INTERVAL_TICKS != 0) {
+                || server.getTicks() % TIMED_SKILL_ENTITY_CLEANUP_INTERVAL_TICKS != 0) {
             return;
         }
         TIMED_SKILL_ENTITIES.removeIf(uuid -> {
@@ -815,12 +829,10 @@ public final class CustomSkillRegistry {
     }
 
     private static boolean withTargetContext(LivingEntity owner, LivingEntity target, Supplier<Boolean> action) {
-        if (target == null || !isValidSkillTarget(target) || target == owner || target.getWorld() != owner.getWorld()) {
-            return action.get();
-        }
-
         SkillTargetContext previous = TARGET_CONTEXT.get();
-        TARGET_CONTEXT.set(new SkillTargetContext(owner.getUuid(), target.getUuid()));
+        UUID targetId = target != null && target != owner && target.getWorld() == owner.getWorld()
+                && isValidSkillTarget(target) ? target.getUuid() : null;
+        TARGET_CONTEXT.set(new SkillTargetContext(owner.getUuid(), targetId));
         try {
             return action.get();
         } finally {
@@ -1782,10 +1794,11 @@ public final class CustomSkillRegistry {
                 })
             ));
             if (ageTicks < state.totalDelayTicks()) {
-                PENDING_SKILLS.put(key, state.withAgeTicks(ageTicks));
+                PENDING_SKILLS.replace(key, state, state.withAgeTicks(ageTicks));
                 return false;
             }
 
+            if (PENDING_SKILLS.get(key) != state) return false;
             if (state.runBodyOnComplete()) {
                 withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> executeSkillBody(world, entity, skill, state.source(), state.sourceDamageAmount(), state.lockedDirection()))));
             } else if (!cooldownOnStart(skill)) {
@@ -1815,7 +1828,7 @@ public final class CustomSkillRegistry {
         if (!(entity instanceof MobEntity mob) || source == null || !(source.getAttacker() instanceof LivingEntity attacker)) {
             return;
         }
-        mob.setTarget(attacker);
+        if (attacker != entity && attacker.getWorld() == entity.getWorld() && isValidSkillTarget(attacker)) mob.setTarget(attacker);
     }
 
     private static boolean reflectDamage(ServerWorld world, LivingEntity entity, DamageSource source, float sourceDamageAmount, JsonObject json) {
@@ -1929,10 +1942,11 @@ public final class CustomSkillRegistry {
 
             int remainingTicks = state.remainingTicks() - 1;
             if (remainingTicks > 0) {
-                ACTIVE_STANCES.put(entry.getKey(), state.withTicks(remainingTicks, nextTickDelay, ageTicks));
+                ACTIVE_STANCES.replace(entry.getKey(), state, state.withTicks(remainingTicks, nextTickDelay, ageTicks));
                 return false;
             }
 
+            if (ACTIVE_STANCES.get(entry.getKey()) != state) return false;
             String expirePrefix = state.config().has("expire_prefix")
                     ? state.config().get("expire_prefix").getAsString()
                     : hasActionSet(state.config(), "stance_end") ? "stance_end" : "fail";
@@ -2673,7 +2687,7 @@ public final class CustomSkillRegistry {
                 })
             ));
             if (ageTicks < state.totalDelayTicks()) {
-                SCHEDULED_ACTIONS.put(entry.getKey(), state.withAgeTicks(ageTicks));
+                SCHEDULED_ACTIONS.replace(entry.getKey(), state, state.withAgeTicks(ageTicks));
                 return false;
             }
             return true;
@@ -2705,7 +2719,7 @@ public final class CustomSkillRegistry {
             GrenadeProjectileState state = entry.getValue();
             Entity entity = findEntityDirect(server, entry.getKey());
             LivingEntity owner = findLivingEntity(server, state.ownerId());
-            if (!(entity instanceof ItemEntity grenade) || !grenade.isAlive() || owner == null || !owner.isAlive() || !(grenade.getWorld() instanceof ServerWorld world)) {
+            if (!(entity instanceof ItemEntity grenade) || !grenade.isAlive() || owner == null || !owner.isAlive() || !(grenade.getWorld() instanceof ServerWorld world) || owner.getWorld() != world) {
                 if (entity instanceof ItemEntity grenade) {
                     grenade.discard();
                 }
@@ -2773,10 +2787,11 @@ public final class CustomSkillRegistry {
 
             int remainingTicks = state.remainingTicks() - 1;
             if (remainingTicks > 0) {
-                ACTIVE_AURAS.put(entry.getKey(), state.withTicks(remainingTicks, nextTickDelay, ageTicks));
+                ACTIVE_AURAS.replace(entry.getKey(), state, state.withTicks(remainingTicks, nextTickDelay, ageTicks));
                 return false;
             }
 
+            if (ACTIVE_AURAS.get(entry.getKey()) != state) return false;
             applyActionSet(world, anchor, state.config(), "aura_end", ageTicks);
             anchor.discard();
             return true;
@@ -5149,7 +5164,12 @@ public final class CustomSkillRegistry {
     }
 
     private static String tagFor(Identifier skillId) {
-        return SKILL_TAG_PREFIX + skillId.toString().toLowerCase().replaceAll("[^a-z0-9_]", "_");
+        String cached = SKILL_TAGS.get(skillId);
+        return cached != null ? cached : buildSkillTag(skillId);
+    }
+
+    private static String buildSkillTag(Identifier skillId) {
+        return SKILL_TAG_PREFIX + skillId.toString().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
     }
 
     private record StanceState(Identifier skillId, int remainingTicks, int tickIntervalTicks, int tickDelayTicks, int ageTicks, JsonObject config) {

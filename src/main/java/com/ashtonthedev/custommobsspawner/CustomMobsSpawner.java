@@ -90,7 +90,10 @@ public class CustomMobsSpawner implements ModInitializer {
             SpellComboHandler.clearPlayer(uuid);
         });
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
-            if (!CustomSkillRegistry.discardOrphanedAura(entity)) CustomMobData.tryReplace(entity, world);
+            if (!CustomSkillRegistry.discardOrphanedAura(entity)) {
+                CustomMobData.tryReplace(entity, world);
+                if (entity.isAlive()) CustomSkillRegistry.registerTimedSkillEntity(entity);
+            }
         });
         ServerTickEvents.START_SERVER_TICK.register(ModStatusEffects::tickServer);
         ServerTickEvents.END_WORLD_TICK.register(world -> {
