@@ -1,5 +1,8 @@
 """Production Fabric server smoke test; no original world or config is touched."""
 import io
+import csv
+import math
+import statistics
 import json
 import os
 from pathlib import Path
@@ -287,9 +290,16 @@ def main():
             print("CMOBS_REPLACEMENT_GROUP_DIMENSION_OK")
             errors = []
             if not ice:
+                def zero_crit(name):
+                    selector = f"@e[tag=cmobs_ci_{name},limit=1]"
+                    cmd(f"attribute {selector} zenith_attributes:crit_chance base set 0")
+                    wait(r"(?i)set base value.*0(?:\.0+)?\b", 20)
+                    cmd(f"attribute {selector} zenith_attributes:crit_chance get")
+                    wait(r"(?i)value of attribute.*(?:is|:) 0(?:\.0+)?\s*$", 20)
                 def spawn_skill(name, x, z):
                     cmd(f"csummon cmobs_ci:{name} {x} 110 {z}")
                     wait(f"Summoned custom mob cmobs_ci:{name}", 20)
+                    zero_crit(name)
                 def hp(name, expected):
                     cmd(f"data get entity @e[tag=cmobs_ci_{name},limit=1] Health")
                     line = wait(r"following entity data: ([\d.]+)f|No entity was found", 20)
@@ -374,6 +384,7 @@ def main():
                 def spawn_at(name, x, y, z):
                     cmd(f"csummon cmobs_ci:{name} {x} {y} {z}")
                     wait(f"Summoned custom mob cmobs_ci:{name}", 20)
+                    zero_crit(name)
                 try:
                     spawn_at("projectile", 2, 130, 2)
                     spawn_at("projectile_target", 7, 130, 2)
@@ -497,11 +508,45 @@ def main():
                                         if not entries or archive.testzip() is not None:
                                             continue
                                         raw = archive.read(entries[0]).decode("utf-8", errors="replace")
+                                        tick_csv = {name: archive.read(name).decode("utf-8-sig", errors="replace")
+                                                    for name in archive.namelist() if name.endswith("/ticking.csv") or name == "ticking.csv"}
                                     destination = OUT / ("profile-" + label)
                                     destination.mkdir(parents=True, exist_ok=True)
                                     shutil.copy2(report, destination / report.name)
                                     (destination / "profiling.txt").write_text(raw, encoding="utf-8")
                                     (destination / "tps.txt").write_text(line.strip(), encoding="utf-8")
+                                    metrics = {"workload": label, "tps_log": line.strip(),
+                                               "tick_csv_paths": sorted(tick_csv), "tick_samples": 0}
+                                    for name, contents in tick_csv.items():
+                                        (destination / "ticking.csv").write_text(contents, encoding="utf-8")
+                                        reader = csv.DictReader(io.StringIO(contents))
+                                        # Vanilla ticktime is recorded in nanoseconds. Never
+                                        # infer units from a TPS message or arbitrary column.
+                                        column = next((key for key in (reader.fieldnames or [])
+                                                       if key.strip().lower() == "ticktime"), None)
+                                        if column is None:
+                                            continue
+                                        values = [float(row[column]) / 1_000_000 for row in reader
+                                                  if row.get(column) and row[column].strip()]
+                                        if values and all(math.isfinite(v) and v >= 0 for v in values):
+                                            values.sort()
+                                            metrics.update(tick_samples=len(values),
+                                                           mean_mspt=statistics.fmean(values),
+                                                           median_mspt=statistics.median(values),
+                                                           p95_mspt=values[math.ceil(len(values) * .95) - 1],
+                                                           max_mspt=values[-1])
+                                            break
+                                    # Heap snapshot from the exact fixture JVM, not the Gradle
+                                    # or runner process; no forced GC.
+                                    try:
+                                        heap = subprocess.run(["jcmd", str(proc.pid), "GC.heap_info"],
+                                                              capture_output=True, text=True, timeout=15)
+                                        (destination / "heap.txt").write_text(heap.stdout + heap.stderr, encoding="utf-8")
+                                        metrics["heap_snapshot_exit"] = heap.returncode
+                                    except (OSError, subprocess.TimeoutExpired) as exc:
+                                        metrics["heap_snapshot_error"] = str(exc)
+                                    (destination / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+                                    print("CMOBS_PERF_METRICS", json.dumps(metrics, sort_keys=True), flush=True)
                                     print("CMOBS_PERF_ARCHIVE_OK", label, report.name, flush=True)
                                     return
                                 except (OSError, zipfile.BadZipFile):
