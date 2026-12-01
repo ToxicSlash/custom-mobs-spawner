@@ -118,10 +118,8 @@ public final class CustomSkillRegistry {
     private static final Map<Identifier, CustomSkillDefinition> SKILLS = new ConcurrentHashMap<>();
     private static final Map<SkillTrigger, List<CustomSkillDefinition>> SKILLS_BY_TRIGGER = new ConcurrentHashMap<>();
     private static final Set<Identifier> PLAYER_SKILLS = ConcurrentHashMap.newKeySet();
-    private static final Map<UUID, Integer> GLOBAL_COOLDOWNS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Map<Identifier, Integer>> SKILL_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final SkillCooldownState<Identifier> COOLDOWNS = new SkillCooldownState<>();
     private static final Map<Identifier, JsonElement> SPELL_CONDITIONS = new ConcurrentHashMap<>();
-    private static final Map<PendingSkillKey, Long> LAST_SPELL_PROC_ROLL_TICKS = new ConcurrentHashMap<>();
     private static final Map<UUID, StanceState> ACTIVE_STANCES = new ConcurrentHashMap<>();
     private static final Map<UUID, AuraState> ACTIVE_AURAS = new ConcurrentHashMap<>();
     private static final Set<UUID> RETIRED_AURAS = ConcurrentHashMap.newKeySet();
@@ -191,9 +189,7 @@ public final class CustomSkillRegistry {
         SKILLS.clear();
         SKILLS_BY_TRIGGER.clear();
         PLAYER_SKILLS.clear();
-        GLOBAL_COOLDOWNS.clear();
-        SKILL_COOLDOWNS.clear();
-        LAST_SPELL_PROC_ROLL_TICKS.clear();
+        COOLDOWNS.clear();
         ACTIVE_STANCES.clear();
         RETIRED_AURAS.addAll(ACTIVE_AURAS.keySet());
         ACTIVE_AURAS.clear();
@@ -605,38 +601,7 @@ public final class CustomSkillRegistry {
         tickSkillProjectiles(server);
         tickGrenadeProjectiles(server);
 
-        GLOBAL_COOLDOWNS.entrySet().removeIf(entry -> {
-            UUID entityId = entry.getKey();
-            int remaining = entry.getValue() - 1;
-            if (!entityExists(server, entityId)) {
-                TIMED_SKILL_ENTITIES.remove(entityId);
-                return true;
-            }
-            if (remaining <= 0) {
-                return true;
-            }
-            GLOBAL_COOLDOWNS.put(entityId, remaining);
-            return false;
-        });
-
-        SKILL_COOLDOWNS.entrySet().removeIf(entry -> {
-            UUID entityId = entry.getKey();
-            Map<Identifier, Integer> cooldowns = entry.getValue();
-            if (!entityExists(server, entityId)) {
-                TIMED_SKILL_ENTITIES.remove(entityId);
-                return true;
-            }
-            cooldowns.entrySet().removeIf(skillEntry -> {
-                int remaining = skillEntry.getValue() - 1;
-                if (remaining <= 0) {
-                    return true;
-                }
-                cooldowns.put(skillEntry.getKey(), remaining);
-                return false;
-            });
-            return cooldowns.isEmpty();
-        });
-        LAST_SPELL_PROC_ROLL_TICKS.keySet().removeIf(key -> !entityExists(server, key.entityId()));
+        COOLDOWNS.tick(id -> entityExists(server, id), TIMED_SKILL_ENTITIES::remove);
     }
 
     private static void cleanupTimedSkillEntities(MinecraftServer server) {
@@ -688,7 +653,7 @@ public final class CustomSkillRegistry {
             return;
         }
         UUID uuid = entity.getUuid();
-        GLOBAL_COOLDOWNS.merge(uuid, ticks, Math::max);
+        COOLDOWNS.applyGlobal(uuid, ticks);
     }
 
     public static void cancelFor(LivingEntity entity) {
@@ -702,7 +667,7 @@ public final class CustomSkillRegistry {
             ACTIVE_STANCES.remove(uuid);
         }
         PENDING_SKILLS.keySet().removeIf(key -> key.entityId().equals(uuid));
-        LAST_SPELL_PROC_ROLL_TICKS.keySet().removeIf(key -> key.entityId().equals(uuid));
+        COOLDOWNS.clearSpellRolls(uuid);
         SCHEDULED_ACTIONS.entrySet().removeIf(entry -> entry.getValue().entityId().equals(uuid));
         MinecraftServer server = entity.getServer();
         SKILL_PROJECTILES.entrySet().removeIf(entry -> {
@@ -1039,15 +1004,7 @@ public final class CustomSkillRegistry {
             return true;
         }
 
-        PendingSkillKey key = new PendingSkillKey(entity.getUuid(), skill.id());
-        long time = world.getServer().getTicks();
-        long previous = LAST_SPELL_PROC_ROLL_TICKS.getOrDefault(key, Long.MIN_VALUE);
-        if (previous != Long.MIN_VALUE && time - previous < intervalTicks) {
-            return false;
-        }
-
-        LAST_SPELL_PROC_ROLL_TICKS.put(key, time);
-        return true;
+        return COOLDOWNS.trySpellRoll(entity.getUuid(), skill.id(), world.getServer().getTicks(), intervalTicks);
     }
 
     private static float effectiveSkillChance(LivingEntity entity, CustomSkillDefinition skill) {
@@ -1563,21 +1520,11 @@ public final class CustomSkillRegistry {
         if (PENDING_SKILLS.containsKey(new PendingSkillKey(uuid, skill.id()))) {
             return true;
         }
-        if (GLOBAL_COOLDOWNS.getOrDefault(uuid, 0) > 0) {
-            return true;
-        }
-        return SKILL_COOLDOWNS.getOrDefault(uuid, Map.of()).getOrDefault(skill.id(), 0) > 0;
+        return COOLDOWNS.isOnCooldown(uuid, skill.id());
     }
 
     private static void applyCooldowns(LivingEntity entity, CustomSkillDefinition skill) {
-        UUID uuid = entity.getUuid();
-        if (skill.globalCooldownTicks() > 0) {
-            GLOBAL_COOLDOWNS.merge(uuid, skill.globalCooldownTicks(), Math::max);
-        }
-        int cooldownTicks = effectiveCooldownTicks(skill);
-        if (cooldownTicks > 0) {
-            SKILL_COOLDOWNS.computeIfAbsent(uuid, ignored -> new ConcurrentHashMap<>()).put(skill.id(), cooldownTicks);
-        }
+        COOLDOWNS.apply(entity.getUuid(), skill.id(), skill.globalCooldownTicks(), effectiveCooldownTicks(skill));
     }
 
     private static int effectiveCooldownTicks(CustomSkillDefinition skill) {
