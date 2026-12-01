@@ -202,10 +202,7 @@ public class ItemInit {
     }
 
     private static Multimap<EntityAttribute, EntityAttributeModifier> attributes(String gemType, int tier) {
-        if (tier != 1) {
-            return ImmutableMultimap.of();
-        }
-
+        // Higher tiers retain the original socket attributes.
         return switch (gemType) {
             case "ruby" -> attributes(
                     attribute(EntityAttributes.GENERIC_ATTACK_DAMAGE, 0.08D, Operation.MULTIPLY_BASE)
@@ -256,7 +253,7 @@ public class ItemInit {
     }
 
     private static AttributeSpec attribute(String id, double amount, Operation operation) {
-        return new AttributeSpec(Registries.ATTRIBUTE.get(new Identifier(id)), amount, operation);
+        return new AttributeSpec(Registries.ATTRIBUTE.getOrEmpty(new Identifier(id)).orElse(null), amount, operation);
     }
 
     private static float linkChance(int tier) {

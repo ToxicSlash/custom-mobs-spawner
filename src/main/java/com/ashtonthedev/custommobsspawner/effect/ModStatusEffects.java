@@ -385,8 +385,10 @@ public final class ModStatusEffects {
 
     public static void tickServer(MinecraftServer server) {
         LAST_MAINHAND_STACKS.keySet().removeIf(uuid -> server.getPlayerManager().getPlayer(uuid) == null);
+        GemTierAttributes.prune(server);
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             tickWeaponComboStatusEffects(player);
+            GemTierAttributes.update(player);
             tickPrecision(player);
             ManaCapacitorInfluxHandler.tick(player);
         }

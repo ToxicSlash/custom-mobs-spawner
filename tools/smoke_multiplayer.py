@@ -143,7 +143,17 @@ def main():
             content = "|".join([label, target, str(percent), visible, staggered, str(selfbar).lower(), view, str(remote).lower()])
             temp = coord / "phase.tmp"
             temp.write_text(content, encoding="utf-8")
-            os.replace(temp, coord / "phase.txt")
+            # A Windows client can briefly hold the target open while polling.
+            # Keep publication atomic and retry only transient sharing/access errors.
+            deadline = time.monotonic() + 3
+            while True:
+                try:
+                    os.replace(temp, coord / "phase.txt")
+                    break
+                except PermissionError as exc:
+                    if getattr(exc, "winerror", None) not in (5, 32, 33) or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.025)
             wait_files([coord / f"{label}-{name}.ok" for name in ("CMobsA", "CMobsB")], 25)
             print("CMOBS_MULTIPLAYER_PHASE_OK", content)
         try:
@@ -379,6 +389,11 @@ def main():
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gemmatrix")
                 wait_log(r"CMOBS_GEM_TIER1_MATRIX_OK", 30)
                 print("CMOBS_COMBAT_ALL_TIER1_GEMS_OK")
+                time.sleep(.5)
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gemmatrix5")
+                wait_log(r"CMOBS_GEM_TIER5_MATRIX_OK", 30)
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gemtierattributes")
+                wait_log(r"CMOBS_GEM_TIER2_ATTRIBUTES_OK", 30)
                 time.sleep(.5)
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] shadowphase")
                 wait_log(r"CMOBS_GEM_SHADOWPHASE_TRANSITION_OK", 30)

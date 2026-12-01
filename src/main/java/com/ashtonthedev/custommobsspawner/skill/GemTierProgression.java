@@ -18,7 +18,7 @@ import java.util.Map;
 /** Built-in immediate gem passives share one stable skill ID/cooldown across all five tiers.
  * Compile the five immutable-by-convention JSON definitions at reload, not on hits or ticks.
  * External exact-tier weapon_gem conditions are unchanged. */
-final class GemTierProgression {
+public final class GemTierProgression {
     private static final Map<String, String> PRIMARY = Map.of(
             "ruby", "bloodlust", "sapphire", "mana_ward", "diamond", "resolve",
             "emerald", "verdant_growth", "citrine", "static", "tanzanite", "soulchill",
@@ -107,7 +107,7 @@ final class GemTierProgression {
         }
     }
 
-    static int highestTier(ItemStack weapon, String family) {
+    public static int highestTier(ItemStack weapon, String family) {
         if (weapon.isEmpty() || !weapon.hasNbt()) return 0;
         NbtCompound nbt = weapon.getNbt();
         if (nbt == null || !nbt.contains("Gems", NbtElement.LIST_TYPE)) return 0;

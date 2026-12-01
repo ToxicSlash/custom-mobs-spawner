@@ -268,7 +268,8 @@ public final class PostureServerProbe implements ModInitializer {
                         breakChance.setFloat(smitherConfig, originalChance);
                     }
                 }
-                case "gemmatrix" -> {
+                case "gemmatrix", "gemmatrix5" -> {
+                    int gemTier = action.equals("gemmatrix5") ? 5 : 1;
                     // Exercise production player skills at a guaranteed proc
                     // threshold using normal combo scaling, not modified JSON.
                     Class<?> upgrades = Class.forName("net.smitherz.util.UpgradeHelper");
@@ -309,7 +310,7 @@ public final class PostureServerProbe implements ModInitializer {
                             if ((selfEffect != null && player.hasStatusEffect(selfEffect))
                                     || (targetEffect != null && living.hasStatusEffect(targetEffect)))
                                 throw new IllegalStateException("Unsocketed weapon triggered " + type);
-                            ItemStack gem = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_" + type)));
+                            ItemStack gem = new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t" + gemTier + "_" + type)));
                             if (gem.isEmpty() || !(boolean)add.invoke(null, test, gem, ItemStack.EMPTY))
                                 throw new IllegalStateException("Could not socket " + type);
                             if (bow) ranged.invoke(null, player, living); else attack.invoke(null, player, living);
@@ -318,13 +319,51 @@ public final class PostureServerProbe implements ModInitializer {
                                 throw new IllegalStateException("Socketed gem skill did not activate: " + type);
                             if (selfEffect != null) player.removeStatusEffect(selfEffect);
                             if (targetEffect != null) living.removeStatusEffect(targetEffect);
-                            System.out.println("CMOBS_GEM_TIER1_OK " + type);
+                            System.out.println("CMOBS_GEM_TIER" + gemTier + "_OK " + type);
                         }
-                        System.out.println("CMOBS_GEM_TIER1_MATRIX_OK");
+                        System.out.println("CMOBS_GEM_TIER" + gemTier + "_MATRIX_OK");
                     } finally {
                         player.setStackInHand(Hand.MAIN_HAND, original);
                         reset.invoke(null, player);
                         breakChance.setFloat(smitherConfig, originalChance);
+                    }
+                }
+                case "gemtierattributes" -> {
+                    ItemStack original = player.getMainHandStack();
+                    StatusEffect bloodlust = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "bloodlust"));
+                    Class<?> attributes = Class.forName(PREFIX + "effect.GemTierAttributes");
+                    Method update = attributes.getMethod("update", ServerPlayerEntity.class);
+                    EntityAttributeInstance damage = player.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE);
+                    UUID id = UUID.nameUUIDFromBytes("cmobs:gem_tier_2/ruby/attack".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    try {
+                        ItemStack test = new ItemStack(Items.IRON_SWORD);
+                        test.getOrCreateNbt().putInt("GemSlots", 2);
+                        net.minecraft.nbt.NbtList sockets = new net.minecraft.nbt.NbtList();
+                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_ruby"))).writeNbt(new NbtCompound()));
+                        test.getOrCreateNbt().put("Gems", sockets);
+                        player.setStackInHand(Hand.MAIN_HAND, test);
+                        player.addStatusEffect(new StatusEffectInstance(bloodlust, 200, 0));
+                        update.invoke(null, player);
+                        if (damage.getModifier(id) != null) throw new IllegalStateException("Tier I gained Tier II attribute");
+                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t5_ruby"))).writeNbt(new NbtCompound()));
+                        update.invoke(null, player);
+                        var bonus = damage.getModifier(id);
+                        if (bonus == null || Math.abs(bonus.getValue() - .06) > .0001)
+                            throw new IllegalStateException("Missing cumulative Tier II Ruby attribute");
+                        update.invoke(null, player);
+                        player.removeStatusEffect(bloodlust);
+                        update.invoke(null, player);
+                        if (damage.getModifier(id) != null) throw new IllegalStateException("Expired buff retained attribute");
+                        player.addStatusEffect(new StatusEffectInstance(bloodlust, 200, 0));
+                        update.invoke(null, player);
+                        player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
+                        update.invoke(null, player);
+                        if (damage.getModifier(id) != null) throw new IllegalStateException("Same-item socket swap retained attribute");
+                        System.out.println("CMOBS_GEM_TIER2_ATTRIBUTES_OK");
+                    } finally {
+                        player.removeStatusEffect(bloodlust);
+                        player.setStackInHand(Hand.MAIN_HAND, original);
+                        update.invoke(null, player);
                     }
                 }
                 case "shadowphase" -> {
