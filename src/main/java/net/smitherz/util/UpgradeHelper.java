@@ -59,7 +59,7 @@ public class UpgradeHelper {
             if (!gem.canLinkToItemStack(upgradeable)) {
                 return false;
             }
-            if (!ConfigInit.CONFIG.canLinkSameGem && upgradeable.hasNbt()) {
+            if (!ConfigInit.CONFIG.canLinkSameGem && GemInfusion.identity(gemStack) == null && upgradeable.hasNbt()) {
                 if (upgradeable.getNbt().contains(GEMS_KEY)) {
                     NbtList nbtList = upgradeable.getNbt().getList(GEMS_KEY, NbtElement.COMPOUND_TYPE);
                     for (int i = 0; i < nbtList.size(); i++) {
@@ -168,46 +168,33 @@ public class UpgradeHelper {
     }
 
     public static void setGemSlots(ItemStack itemStack) {
-        if (itemStack.getItem() instanceof Upgradeable && isSocketable(itemStack)) {
-            NbtCompound nbtCompound = new NbtCompound();
-            if (itemStack.hasNbt()) {
-                nbtCompound = itemStack.getNbt().copy();
-            }
-
-            if (!SmitherzMain.isTieredLoaded) {
-                nbtCompound.putInt("GemSlots", getDefaultGemSlotSize(itemStack));
-            } else {
-                if (!nbtCompound.isEmpty()) {
-                    if (nbtCompound.contains("Tiered") && nbtCompound.getCompound("Tiered").contains("Tier")
-                            && SmitherzMain.upgradeSlotMap.containsKey(nbtCompound.getCompound("Tiered").getString("Tier"))) {
-                        nbtCompound.putInt("GemSlots", SmitherzMain.upgradeSlotMap.get(nbtCompound.getCompound("Tiered").getString("Tier")));
-                    } else {
-                        Iterator<String> iterator = SmitherzMain.upgradeSlotMap.keySet().iterator();
-                        while (iterator.hasNext()) {
-                            String id = iterator.next();
-                            if (nbtCompound.contains(id)) {
-                                nbtCompound.putInt("GemSlots", SmitherzMain.upgradeSlotMap.get(id));
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (!nbtCompound.contains("GemSlots")) {
-                    nbtCompound.putInt("GemSlots", getDefaultGemSlotSize(itemStack));
-                }
-            }
-            itemStack.setNbt(nbtCompound);
-        }
+        if (!(itemStack.getItem() instanceof Upgradeable) || !isSocketable(itemStack)) return;
+        NbtCompound nbt = itemStack.getOrCreateNbt();
+        // Preserve unlocked sockets through crafting/upgrading; no automatic rarity-based extra sockets.
+        if (!nbt.contains("GemSlots")) nbt.putInt("GemSlots", getDefaultGemSlotSize(itemStack));
     }
 
     public static int getGemSlotSize(ItemStack itemStack) {
         if (itemStack.hasNbt() && itemStack.getNbt().contains("GemSlots")) {
-            return itemStack.getNbt().getInt("GemSlots");
+            int saved = itemStack.getNbt().getInt("GemSlots");
+            int filled = itemStack.getNbt().getList(GEMS_KEY, NbtElement.COMPOUND_TYPE).size();
+            // Never hide or discard legacy linked gems. Over-cap legacy items cannot add sockets.
+            return Math.max(filled, Math.min(Math.max(0, saved), getMaxGemSlots(itemStack)));
         }
-        if (itemStack.getItem() instanceof Upgradeable && isSocketable(itemStack)) {
-            return getDefaultGemSlotSize(itemStack);
-        }
-        return 0;
+        return itemStack.getItem() instanceof Upgradeable && isSocketable(itemStack) ? getDefaultGemSlotSize(itemStack) : 0;
+    }
+
+    public static int getMaxGemSlots(ItemStack stack) {
+        return Math.max(0, Math.min(ConfigInit.CONFIG.maxGemSlots, stack.isIn(TagInit.MAX_6_SOCKET) ? 6 : 5));
+    }
+
+    /** Capacity-only hook for future research/upgrade recipes. Does not charge a cost itself. */
+    public static boolean unlockNextSocket(ItemStack stack) {
+        if (!(stack.getItem() instanceof Upgradeable) || !isSocketable(stack)) return false;
+        int current = getGemSlotSize(stack);
+        if (current >= getMaxGemSlots(stack)) return false;
+        stack.getOrCreateNbt().putInt("GemSlots", current + 1);
+        return true;
     }
 
     public static boolean isSocketable(ItemStack itemStack) {
@@ -222,28 +209,24 @@ public class UpgradeHelper {
 
     private static int getDefaultGemSlotSize(ItemStack itemStack) {
         if (itemStack.isIn(TagInit.DEFAULT_6_SOCKET)) {
-            return maxAllowedSlots(6);
+            return Math.min(3, getMaxGemSlots(itemStack));
         }
         if (itemStack.isIn(TagInit.DEFAULT_5_SOCKET)) {
-            return maxAllowedSlots(5);
+            return Math.min(3, getMaxGemSlots(itemStack));
         }
         if (itemStack.isIn(TagInit.DEFAULT_4_SOCKET)) {
-            return maxAllowedSlots(4);
+            return Math.min(3, getMaxGemSlots(itemStack));
         }
         if (itemStack.isIn(TagInit.DEFAULT_3_SOCKET)) {
-            return maxAllowedSlots(3);
+            return Math.min(3, getMaxGemSlots(itemStack));
         }
         if (itemStack.isIn(TagInit.DEFAULT_2_SOCKET)) {
-            return maxAllowedSlots(2);
+            return Math.min(2, getMaxGemSlots(itemStack));
         }
         if (itemStack.isIn(TagInit.DEFAULT_1_SOCKET)) {
-            return maxAllowedSlots(1);
+            return Math.min(1, getMaxGemSlots(itemStack));
         }
-        return 0;
-    }
-
-    private static int maxAllowedSlots(int slots) {
-        return Math.min(slots, ConfigInit.CONFIG.maxGemSlots);
+        return Math.min(1, getMaxGemSlots(itemStack));
     }
 
     public static int skewedRandomInt(int maxValue) {

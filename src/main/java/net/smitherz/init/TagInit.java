@@ -18,6 +18,7 @@ public class TagInit {
     public static final TagKey<Item> DEFAULT_4_SOCKET = TagKey.of(RegistryKeys.ITEM, new Identifier("smitherz", "default_4_socket"));
     public static final TagKey<Item> DEFAULT_5_SOCKET = TagKey.of(RegistryKeys.ITEM, new Identifier("smitherz", "default_5_socket"));
     public static final TagKey<Item> DEFAULT_6_SOCKET = TagKey.of(RegistryKeys.ITEM, new Identifier("smitherz", "default_6_socket"));
+    public static final TagKey<Item> MAX_6_SOCKET = TagKey.of(RegistryKeys.ITEM, new Identifier("smitherz", "max_6_socket"));
     // autotag
     public static final TagKey<Item> SWORDS = TagKey.of(RegistryKeys.ITEM, TagIdentifiers.Items.SWORDS);
     public static final TagKey<Item> ARMOR = TagKey.of(RegistryKeys.ITEM, TagIdentifiers.Items.ARMOR);

@@ -53,8 +53,14 @@ public class ItemStackClientMixin {
     @Inject(method = "getTooltip", at = @At("TAIL"))
     private void addSocketableTooltip(@Nullable PlayerEntity player, TooltipContext context, CallbackInfoReturnable<List<Text>> info) {
         ItemStack stack = (ItemStack) (Object) this;
-        if (!this.isGem && UpgradeHelper.isSocketable(stack) && UpgradeHelper.getGemSlotSize(stack) <= 0) {
-            info.getReturnValue().add(1, Text.translatable("item.smitherz.socketable").formatted(Formatting.GRAY));
+        if (!this.isGem && UpgradeHelper.isSocketable(stack)) {
+            int unlocked = UpgradeHelper.getGemSlotSize(stack);
+            if (unlocked <= 0) {
+                info.getReturnValue().add(1, Text.translatable("item.smitherz.socketable").formatted(Formatting.GRAY));
+            } else {
+                long filled = UpgradeHelper.getGemStacks(stack).count();
+                info.getReturnValue().add(1, Text.literal("Sockets: " + unlocked + "/" + Math.max(unlocked, UpgradeHelper.getMaxGemSlots(stack)) + " (" + filled + " filled)").formatted(Formatting.GRAY));
+            }
         }
     }
 

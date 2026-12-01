@@ -64,13 +64,14 @@ public class Gem extends Item {
     }
 
     public Multimap<EntityAttribute, EntityAttributeModifier> getGemAttributeModifiers() {
-        return this.entityAttributeModifiers;
+        var id = net.smitherz.util.GemInfusion.identity(Registries.ITEM.getId(this).toString());
+        return id == null ? this.entityAttributeModifiers : net.smitherz.util.GemInfusion.attributes(id);
     }
 
     @Override
     public Multimap<EntityAttribute, EntityAttributeModifier> getAttributeModifiers(ItemStack stack, EquipmentSlot slot) {
         if (!stack.isOf(this) && slot.equals(LivingEntity.getPreferredEquipmentSlot(stack))) {
-            return this.entityAttributeModifiers;
+            return getGemAttributeModifiers();
         } else if (slot.equals(EquipmentSlot.MAINHAND)) {
             return ImmutableMultimap.of();
         } else {
@@ -117,7 +118,7 @@ public class Gem extends Item {
         }
         if (lore.finisherName() == null) {
             tooltip.add(Text.literal("- Finisher Aspect").formatted(Formatting.DARK_GRAY));
-            tooltip.add(Text.literal("The gem is too dull and speaks too softly...").formatted(Formatting.DARK_GRAY));
+            tooltip.add(Text.literal("Finisher enhancement not yet available.").formatted(Formatting.DARK_GRAY));
         } else {
             tooltip.add(Text.literal("- " + lore.finisherName() + " (Finisher)").formatted(Formatting.GOLD));
             for (String line : lore.finisherDescription()) {
@@ -252,52 +253,13 @@ public class Gem extends Item {
     }
 
     private static GemLore withTierFinisher(int tier, String type, GemLore lore) {
-        if (tier != 2) {
-            return lore;
-        }
-        return switch (type) {
-            case "ruby" -> lore.withFinisher("Execution", new String[] {
-                    "Finisher unleashes a powerful strike,",
-                    "instantly staggering (6s), and reducing",
-                    "armour effectiveness. (6s)"
-            });
-            case "sapphire" -> lore.withFinisher("Arcane Rebound", new String[] {
-                    "Finisher overcharges mana, provides high reabsorption (+6),",
-                    "also reflects damage. (12%)"
-            });
-            case "diamond" -> lore.withFinisher("Bulwark", new String[] {
-                    "Finisher hardens armour (+6), high resistance. (8%s)"
-            });
-            case "emerald" -> lore.withFinisher("Bloom", new String[] {
-                    "Finisher grants regen (10s), inflicts long poison. (12s)"
-            });
-            case "topaz" -> lore.withFinisher("Fireburst", new String[] {
-                    "Finisher erupts burst of Fire and Arcane energy,",
-                    "scorching nearby enemies, has a chance to chain."
-            });
-            case "citrine" -> lore.withFinisher("Discharge", new String[] {
-                    "Finisher releases stored energy, chains lightning.",
-                    "Revitalises user."
-            });
-            case "tanzanite" -> lore.withFinisher("Soul Shatter", new String[] {
-                    "Finisher creates plume of chill,",
-                    "executing low health chilled enemies."
-            });
-            case "jade" -> lore.withFinisher("Hunter's Mark", new String[] {
-                    "Finisher marks enemies, increases all damage",
-                    "and roots them. (4s)"
-            });
-            case "amethyst" -> lore.withFinisher("Shadow State", new String[] {
-                    "Finisher briefly cloaks you.",
-                    "Grants great crit chance and dodge chance. (4s)"
-            });
-            default -> lore;
-        };
+        // Do not advertise unimplemented finisher effects as active.
+        return lore;
     }
 
     private List<Text> getAttributeTooltip() {
         List<Text> tooltip = new ArrayList<Text>();
-        for (var entry : this.entityAttributeModifiers.entries()) {
+        for (var entry : getGemAttributeModifiers().entries()) {
             EntityAttributeModifier modifier = entry.getValue();
             double value = modifier.getValue();
             boolean percentAttribute = isPercentAttribute(entry.getKey());
@@ -322,7 +284,7 @@ public class Gem extends Item {
     }
 
     private static boolean isPercentAttribute(EntityAttribute attribute) {
-        return attribute.getTranslationKey().equals("attribute.name.zenith_attributes.healing_received");
+        return net.smitherz.util.GemInfusion.percentAddition(attribute);
     }
 
     private record GemLore(String name, String[] description, String traitName, String[] traitDescription, @Nullable String finisherName, @Nullable String[] finisherDescription) {

@@ -36,10 +36,16 @@ public class EventInit {
         ModifyItemAttributeModifiersCallback.EVENT.register((itemStack, slot, modifiers) -> {
             if (itemStack.getNbt() != null && itemStack.getItem() instanceof Upgradeable) {
 
-                Iterator<ItemStack> itemStackIterator = UpgradeHelper.getGemStacks(itemStack).iterator();
-
-                while (itemStackIterator.hasNext()) {
-                    ItemStack stack = itemStackIterator.next();
+                for (var socket : net.smitherz.util.GemInfusion.sockets(UpgradeHelper.getGemStacks(itemStack).toList())) {
+                    ItemStack stack = socket.stack();
+                    if (socket.identity() != null) {
+                        if (slot == net.minecraft.entity.EquipmentSlot.MAINHAND && socket.weight() > 0) {
+                            for (var entry : net.smitherz.util.GemInfusion.attributes(socket.identity()).entries()) {
+                                modifiers.put(entry.getKey(), net.smitherz.util.GemInfusion.weightedModifier(socket, slot, entry.getKey(), entry.getValue()));
+                            }
+                        }
+                        continue;
+                    }
                     Iterator<Map.Entry<EntityAttribute, EntityAttributeModifier>> mapEntryAttributeModifierIterator = stack.getItem().getAttributeModifiers(itemStack, slot).entries().iterator();
                     while (mapEntryAttributeModifierIterator.hasNext()) {
                         Map.Entry<EntityAttribute, EntityAttributeModifier> entry = mapEntryAttributeModifierIterator.next();

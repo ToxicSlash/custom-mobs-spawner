@@ -202,58 +202,8 @@ public class ItemInit {
     }
 
     private static Multimap<EntityAttribute, EntityAttributeModifier> attributes(String gemType, int tier) {
-        // Higher tiers retain the original socket attributes.
-        return switch (gemType) {
-            case "ruby" -> attributes(
-                    attribute(EntityAttributes.GENERIC_ATTACK_DAMAGE, 0.08D, Operation.MULTIPLY_BASE)
-            );
-            case "sapphire" -> attributes(
-                    attribute("extraspellattributes:reabsorption", 6.0D, Operation.ADDITION)
-            );
-            case "diamond" -> attributes(
-                    attribute(EntityAttributes.GENERIC_ARMOR, 6.0D, Operation.ADDITION)
-            );
-            case "emerald" -> attributes(
-                    attribute("zenith_attributes:healing_received", 0.12D, Operation.ADDITION)
-            );
-            case "topaz" -> attributes(
-                    attribute("spell_power:fire", 0.12D, Operation.MULTIPLY_BASE),
-                    attribute("spell_power:arcane", 0.12D, Operation.MULTIPLY_BASE)
-            );
-            case "citrine" -> attributes(
-                    attribute("spell_power:healing", 0.12D, Operation.MULTIPLY_BASE),
-                    attribute("spell_power:lightning", 0.12D, Operation.MULTIPLY_BASE)
-            );
-            case "tanzanite" -> attributes(
-                    attribute("spell_power:frost", 0.12D, Operation.MULTIPLY_BASE),
-                    attribute("spell_power:soul", 0.12D, Operation.MULTIPLY_BASE)
-            );
-            case "jade" -> attributes(
-                    attribute("ranged_weapon:damage", 0.08D, Operation.MULTIPLY_BASE)
-            );
-            case "amethyst" -> attributes(
-                    attribute(EntityAttributes.GENERIC_MOVEMENT_SPEED, 0.08D, Operation.MULTIPLY_BASE)
-            );
-            default -> ImmutableMultimap.of();
-        };
-    }
-
-    private static Multimap<EntityAttribute, EntityAttributeModifier> attributes(AttributeSpec... specs) {
-        ImmutableMultimap.Builder<EntityAttribute, EntityAttributeModifier> builder = ImmutableMultimap.builder();
-        for (AttributeSpec spec : specs) {
-            if (spec.attribute() != null) {
-                builder.put(spec.attribute(), new GemEntityAttributeModifier(spec.attribute().getTranslationKey(), spec.amount(), spec.operation()));
-            }
-        }
-        return builder.build();
-    }
-
-    private static AttributeSpec attribute(EntityAttribute attribute, double amount, Operation operation) {
-        return new AttributeSpec(attribute, amount, operation);
-    }
-
-    private static AttributeSpec attribute(String id, double amount, Operation operation) {
-        return new AttributeSpec(Registries.ATTRIBUTE.getOrEmpty(new Identifier(id)).orElse(null), amount, operation);
+        // Custom gem infusion resolves registered attributes lazily through Gem.
+        return ImmutableMultimap.of();
     }
 
     private static float linkChance(int tier) {
@@ -294,7 +244,5 @@ public class ItemInit {
         };
     }
 
-    private record AttributeSpec(EntityAttribute attribute, double amount, Operation operation) {
-    }
 
 }

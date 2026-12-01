@@ -10,6 +10,7 @@ import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.attribute.EntityAttribute;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
 import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.registry.Registries;
 import net.minecraft.entity.LivingEntity;
@@ -208,8 +209,13 @@ public final class PostureServerProbe implements ModInitializer {
                         if ((boolean)add.invoke(null, weapon, diamond, ItemStack.EMPTY) || diamond.getCount() != 2)
                             throw new IllegalStateException("Full socket accepted another gem");
                         weapon.getOrCreateNbt().putInt("GemSlots", 2);
-                        if ((boolean)add.invoke(null, weapon, ruby, ItemStack.EMPTY) || ruby.getCount() != 2)
-                            throw new IllegalStateException("Duplicate gem accepted");
+                        ItemStack duplicate = weapon.copy();
+                        ItemStack duplicateRuby = ruby.copy();
+                        if (!(boolean)add.invoke(null, duplicate, duplicateRuby, ItemStack.EMPTY)
+                                || ((java.util.stream.Stream<?>)gems.invoke(null, duplicate)).count() != 2
+                                || duplicateRuby.getCount() != 1)
+                            throw new IllegalStateException("Custom gem duplicate failed");
+                        System.out.println("CMOBS_CUSTOM_GEM_DUPLICATE_OK");
                         ItemStack roundtrip = ItemStack.fromNbt(weapon.writeNbt(new NbtCompound()));
                         if (((java.util.stream.Stream<?>)gems.invoke(null, roundtrip)).count() != 1)
                             throw new IllegalStateException("Socket NBT roundtrip lost gem");
@@ -329,42 +335,36 @@ public final class PostureServerProbe implements ModInitializer {
                     }
                 }
                 case "gemtierattributes" -> {
-                    ItemStack original = player.getMainHandStack();
-                    StatusEffect bloodlust = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "bloodlust"));
-                    Class<?> attributes = Class.forName(PREFIX + "effect.GemTierAttributes");
-                    Method update = attributes.getMethod("update", ServerPlayerEntity.class);
-                    EntityAttributeInstance damage = player.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE);
-                    UUID id = UUID.nameUUIDFromBytes("cmobs:gem_tier_2/ruby/attack".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    try {
-                        ItemStack test = new ItemStack(Items.IRON_SWORD);
-                        test.getOrCreateNbt().putInt("GemSlots", 2);
-                        net.minecraft.nbt.NbtList sockets = new net.minecraft.nbt.NbtList();
-                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t1_ruby"))).writeNbt(new NbtCompound()));
-                        test.getOrCreateNbt().put("Gems", sockets);
-                        player.setStackInHand(Hand.MAIN_HAND, test);
-                        player.addStatusEffect(new StatusEffectInstance(bloodlust, 200, 0));
-                        update.invoke(null, player);
-                        if (damage.getModifier(id) != null) throw new IllegalStateException("Tier I gained Tier II attribute");
-                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz", "t5_ruby"))).writeNbt(new NbtCompound()));
-                        update.invoke(null, player);
-                        var bonus = damage.getModifier(id);
-                        if (bonus == null || Math.abs(bonus.getValue() - .06) > .0001)
-                            throw new IllegalStateException("Missing cumulative Tier II Ruby attribute");
-                        update.invoke(null, player);
-                        player.removeStatusEffect(bloodlust);
-                        update.invoke(null, player);
-                        if (damage.getModifier(id) != null) throw new IllegalStateException("Expired buff retained attribute");
-                        player.addStatusEffect(new StatusEffectInstance(bloodlust, 200, 0));
-                        update.invoke(null, player);
-                        player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
-                        update.invoke(null, player);
-                        if (damage.getModifier(id) != null) throw new IllegalStateException("Same-item socket swap retained attribute");
-                        System.out.println("CMOBS_GEM_TIER2_ATTRIBUTES_OK");
-                    } finally {
-                        player.removeStatusEffect(bloodlust);
-                        player.setStackInHand(Hand.MAIN_HAND, original);
-                        update.invoke(null, player);
-                    }
+                    ItemStack test = new ItemStack(Items.IRON_SWORD);
+                    test.getOrCreateNbt().putInt("GemSlots", 3);
+                    net.minecraft.nbt.NbtList sockets = new net.minecraft.nbt.NbtList();
+                    test.getOrCreateNbt().put("Gems", sockets);
+                    sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t1_ruby"))).writeNbt(new NbtCompound()));
+                    double tierOne = test.getAttributeModifiers(EquipmentSlot.MAINHAND).get(EntityAttributes.GENERIC_ATTACK_DAMAGE).stream()
+                            .filter(m -> m.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE).mapToDouble(EntityAttributeModifier::getValue).sum();
+                    if (Math.abs(tierOne-.08) > .0001) throw new IllegalStateException("Tier I Ruby " + tierOne);
+                    sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t5_ruby"))).writeNbt(new NbtCompound()));
+                    double two = test.getAttributeModifiers(EquipmentSlot.MAINHAND).get(EntityAttributes.GENERIC_ATTACK_DAMAGE).stream()
+                            .filter(m -> m.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE).mapToDouble(EntityAttributeModifier::getValue).sum();
+                    if (Math.abs(two-.20) > .0001) throw new IllegalStateException("Highest-tier primary and half-weight duplicate: "+two);
+                    EntityAttribute posture = Registries.ATTRIBUTE.get(new Identifier("cmobs","posture_damage_multiplier"));
+                    double postureBonus = test.getAttributeModifiers(EquipmentSlot.MAINHAND).get(posture).stream()
+                            .filter(m -> m.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE).mapToDouble(EntityAttributeModifier::getValue).sum();
+                    if (Math.abs(postureBonus-.10) > .0001) throw new IllegalStateException("Tier II cumulative posture bonus " + postureBonus);
+                    double speed = test.getAttributeModifiers(EquipmentSlot.MAINHAND).get(EntityAttributes.GENERIC_ATTACK_SPEED).stream()
+                            .filter(m -> m.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE).mapToDouble(EntityAttributeModifier::getValue).sum();
+                    if (Math.abs(speed-.04) > .0001) throw new IllegalStateException("Tier IV cumulative speed " + speed);
+                    sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t2_ruby"))).writeNbt(new NbtCompound()));
+                    double three = test.getAttributeModifiers(EquipmentSlot.MAINHAND).get(EntityAttributes.GENERIC_ATTACK_DAMAGE).stream()
+                            .filter(m -> m.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE).mapToDouble(EntityAttributeModifier::getValue).sum();
+                    if (Math.abs(three-.23) > .0001) throw new IllegalStateException("Third gem diminished rank " + three);
+                    Class<?> helper = Class.forName("net.smitherz.util.UpgradeHelper");
+                    Method max = helper.getMethod("getMaxGemSlots",ItemStack.class);
+                    Method unlock = helper.getMethod("unlockNextSocket",ItemStack.class);
+                    if ((int)max.invoke(null,test) != 5) throw new IllegalStateException("Default socket ceiling");
+                    if (!(boolean)unlock.invoke(null,test) || !(boolean)unlock.invoke(null,test) || (boolean)unlock.invoke(null,test))
+                        throw new IllegalStateException("Socket capacity enforcement");
+                    System.out.println("CMOBS_GEM_TIER2_ATTRIBUTES_OK");
                 }
                 case "shadowphase" -> {
                     Class<?> upgrades = Class.forName("net.smitherz.util.UpgradeHelper");

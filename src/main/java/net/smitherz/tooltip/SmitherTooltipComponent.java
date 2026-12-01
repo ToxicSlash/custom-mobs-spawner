@@ -97,56 +97,41 @@ public class SmitherTooltipComponent implements TooltipComponent {
 
     }
 
+    private List<Text> details;
     private List<Text> getTooltipText() {
-        ArrayList<Text> list = Lists.newArrayList();
-        Map<EntityAttribute, List<Object>> map = new HashMap<EntityAttribute, List<Object>>();
-        for (int i = 0; i < this.inventory.size(); i++) {
-            if (!this.inventory.get(i).isEmpty()) {
-                Multimap<EntityAttribute, EntityAttributeModifier> multimap = this.inventory.get(i).getAttributeModifiers(EquipmentSlot.MAINHAND);
-                if (this.inventory.get(i).getItem() instanceof Gem gem) {
-                    multimap = gem.getGemAttributeModifiers();
-                } else if (multimap.isEmpty()) {
-                    for (EquipmentSlot equipmentSlot : EquipmentSlot.values()) {
-                        multimap = this.inventory.get(i).getAttributeModifiers(equipmentSlot);
-                        if (multimap.isEmpty()) {
-                            continue;
-                        }
-                    }
+        if (details != null) return details;
+        List<Text> list = new ArrayList<>();
+        for (var socket : net.smitherz.util.GemInfusion.sockets(inventory)) {
+            ItemStack stack = socket.stack();
+            if (stack.isEmpty()) continue;
+            var identity = socket.identity();
+            if (identity != null) {
+                String family = identity.family();
+                list.add(Text.literal(Character.toUpperCase(family.charAt(0)) + family.substring(1) + " (Tier " + identity.tier() + ")" + (socket.rank() > 0 ? " - Duplicate" : "")).formatted(Formatting.GOLD));
+                for (var entry : net.smitherz.util.GemInfusion.attributes(identity).entries()) {
+                    list.add(attributeLine(entry.getKey(),entry.getValue(),socket.weight()));
                 }
-                if (multimap.isEmpty()) {
-                    continue;
+                if (socket.rank() == 0) {
+                    list.add(Text.literal("  " + net.smitherz.util.GemInfusion.passive(family) + " (Passive)").formatted(Formatting.YELLOW));
+                } else {
+                    list.add(Text.literal("  +" + ItemStack.MODIFIER_FORMAT.format(socket.weight()*100) + "% resonance").formatted(Formatting.GREEN));
                 }
-                for (Map.Entry<EntityAttribute, EntityAttributeModifier> entry : multimap.entries()) {
-                    EntityAttributeModifier entityAttributeModifier = entry.getValue();
-                    double d = entityAttributeModifier.getValue();
-                    double e = entityAttributeModifier.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_BASE
-                            || entityAttributeModifier.getOperation() == EntityAttributeModifier.Operation.MULTIPLY_TOTAL ? d * 100.0
-                                    : (entry.getKey().equals(EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE) ? d * 10.0 : d);
-
-                    if (map.containsKey(entry.getKey())) {
-                        double totalValue = e + ((Boolean) map.get(entry.getKey()).get(2) ? (Double) map.get(entry.getKey()).get(1) : -(Double) map.get(entry.getKey()).get(1));
-                        if (totalValue > 0.0D) {
-                            list.set((Integer) map.get(entry.getKey()).get(0), Text.translatable("attribute.modifier.plus." + entityAttributeModifier.getOperation().getId(),
-                                    ItemStack.MODIFIER_FORMAT.format(totalValue), Text.translatable(entry.getKey().getTranslationKey())).formatted(Formatting.BLUE));
-                        } else {
-                            list.set((Integer) map.get(entry.getKey()).get(0), Text.translatable("attribute.modifier.take." + entityAttributeModifier.getOperation().getId(),
-                                    ItemStack.MODIFIER_FORMAT.format(totalValue *= -1.0), Text.translatable(entry.getKey().getTranslationKey())).formatted(Formatting.RED));
-                        }
-                        map.put(entry.getKey(), List.of((Integer) map.get(entry.getKey()).get(0), totalValue, totalValue > 0.0D));
-                    } else {
-                        if (d > 0.0D) {
-                            list.add(Text.translatable("attribute.modifier.plus." + entityAttributeModifier.getOperation().getId(), ItemStack.MODIFIER_FORMAT.format(e),
-                                    Text.translatable(entry.getKey().getTranslationKey())).formatted(Formatting.BLUE));
-                        } else {
-                            list.add(Text.translatable("attribute.modifier.take." + entityAttributeModifier.getOperation().getId(), ItemStack.MODIFIER_FORMAT.format(e *= -1.0),
-                                    Text.translatable(entry.getKey().getTranslationKey())).formatted(Formatting.RED));
-                        }
-                        map.put(entry.getKey(), List.of(list.size() - 1, e, d > 0.0D));
-                    }
-                }
+            } else {
+                list.add(stack.getName().copy().formatted(Formatting.GOLD));
+                var modifiers = stack.getItem() instanceof Gem gem ? gem.getGemAttributeModifiers() : stack.getAttributeModifiers(EquipmentSlot.MAINHAND);
+                for (var entry : modifiers.entries()) list.add(attributeLine(entry.getKey(),entry.getValue(),1));
             }
         }
-        return list;
+        details = List.copyOf(list);
+        return details;
+    }
+
+    private static Text attributeLine(EntityAttribute attribute, EntityAttributeModifier modifier, double weight) {
+        double value = modifier.getValue()*weight;
+        boolean percent = modifier.getOperation() != EntityAttributeModifier.Operation.ADDITION
+            || net.smitherz.util.GemInfusion.percentAddition(attribute);
+        String amount = (value >= 0 ? "+" : "") + ItemStack.MODIFIER_FORMAT.format(percent ? value*100 : value) + (percent ? "%" : "");
+        return Text.literal("  " + amount + " ").append(Text.translatable(attribute.getTranslationKey())).formatted(value >= 0 ? Formatting.BLUE : Formatting.RED);
     }
 
     private void drawSlot(int x, int y, int index, DrawContext context, TextRenderer textRenderer) {
