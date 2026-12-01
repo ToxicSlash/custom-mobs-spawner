@@ -9,6 +9,10 @@
       "type": "effect",
       "id": "cmobs:momentum",
       "min_level": 3
+    },
+    {
+      "type": "combo",
+      "min": 3
     }
   ],
   "cast": {
@@ -35,6 +39,6 @@
   },
   "cost": {
     "exhaust": 0.6,
-    "cooldown_duration": 10.0
+    "cooldown_duration": 12
   }
 }

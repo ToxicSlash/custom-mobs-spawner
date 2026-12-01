@@ -40,6 +40,6 @@
   },
   "cost": {
     "exhaust": 0.25,
-    "cooldown_duration": 1
+    "cooldown_duration": 12
   }
 }

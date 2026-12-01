@@ -191,6 +191,7 @@ public final class CustomSkillRegistry {
     public static void replaceAll(Collection<CustomSkillDefinition> skills) {
         SKILLS.clear();
         TIERED_GEM_SKILLS.clear();
+        WeaponFinishers.clearPending();
         SKILLS_BY_TRIGGER.clear();
         PLAYER_SKILLS.clear();
         COOLDOWNS.clear();
@@ -314,6 +315,7 @@ public final class CustomSkillRegistry {
     }
 
     public static void runAttack(LivingEntity entity, Entity target) {
+        if (entity instanceof PlayerEntity && SpellComboHandler.isComboGainSuppressed()) return;
         if (!(entity.getWorld() instanceof ServerWorld world)) {
             return;
         }
@@ -329,6 +331,7 @@ public final class CustomSkillRegistry {
     }
 
     public static void runRangedHit(ServerPlayerEntity player, LivingEntity target) {
+        if (SpellComboHandler.isComboGainSuppressed()) return;
         if (!(player.getWorld() instanceof ServerWorld world) || !isValidSkillTarget(target) || target == player) {
             return;
         }
@@ -343,6 +346,7 @@ public final class CustomSkillRegistry {
     }
 
     public static void runSpellHit(ServerPlayerEntity player, LivingEntity target, SpellInfo spellInfo) {
+        if (SpellComboHandler.isComboGainSuppressed()) return;
         if (!(player.getWorld() instanceof ServerWorld world)) {
             return;
         }
@@ -379,6 +383,8 @@ public final class CustomSkillRegistry {
     }
 
     private static boolean spellCastSkillReady(PlayerEntity player, Identifier spellId, boolean requireAttachedTag) {
+        if (WeaponFinishers.isFinisher(spellId) && player instanceof ServerPlayerEntity serverPlayer
+                && !WeaponFinishers.ready(serverPlayer)) return false;
         if (!spellConditionsPass(player, spellId)) {
             return false;
         }
@@ -412,6 +418,8 @@ public final class CustomSkillRegistry {
         if (!spellConditionsPass(player, spellId)) {
             return;
         }
+        boolean finisher = WeaponFinishers.isFinisher(spellId);
+        if (finisher && !WeaponFinishers.ready(player)) return;
         attachPlayerSkills(player);
 
         LivingEntity target = firstLivingTarget(player, targets);
@@ -423,8 +431,22 @@ public final class CustomSkillRegistry {
             if (!json.has("spell") || !spellId.toString().equals(json.get("spell").getAsString())) {
                 continue;
             }
-            runSkill(world, player, skill, null, 0.0F, target);
+            if (finisher) {
+                WeaponFinishers.Snapshot snapshot = WeaponFinishers.capture(player, spellId);
+                if (withoutComboFeedback(() -> runSkill(world, player, skill, null, 0.0F, target))) {
+                    WeaponFinishers.started(player, snapshot);
+                    break;
+                }
+            } else {
+                runSkill(world, player, skill, null, 0.0F, target);
+            }
         }
+    }
+
+    private static boolean withoutComboFeedback(Supplier<Boolean> action) {
+        SpellComboHandler.beginComboGainSuppression();
+        try { return action.get(); }
+        finally { SpellComboHandler.endComboGainSuppression(); }
     }
 
     public static void markSuccessfulPlayerAttack(ServerPlayerEntity player) {
@@ -599,6 +621,7 @@ public final class CustomSkillRegistry {
         });
         tickFailedAttacks(server);
         cleanupTimedSkillEntities(server);
+        WeaponFinishers.tick(server);
         tickPendingSkills(server);
         tickScheduledActions(server);
         tickActiveStances(server);
@@ -672,6 +695,7 @@ public final class CustomSkillRegistry {
             ACTIVE_STANCES.remove(uuid);
         }
         SCHEDULER.cancel(uuid);
+        WeaponFinishers.cancel(uuid);
         COOLDOWNS.clearSpellRolls(uuid);
         MinecraftServer server = entity.getServer();
         SKILL_PROJECTILES.entrySet().removeIf(entry -> {
@@ -1629,13 +1653,21 @@ public final class CustomSkillRegistry {
                 return true;
             }
 
+            Identifier finisherSpell = skill.json().has("spell") && entity instanceof ServerPlayerEntity
+                    ? Identifier.tryParse(skill.json().get("spell").getAsString()) : null;
+            boolean finisher = finisherSpell != null && WeaponFinishers.isFinisher(finisherSpell);
+            if (finisher && !WeaponFinishers.valid((ServerPlayerEntity)entity,finisherSpell)) {
+                WeaponFinishers.cancel(entity.getUuid());
+                return true;
+            }
             int ageTicks = state.ageTicks() + 1;
             LivingEntity target = findLivingEntity(server, state.targetId());
-            withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> {
+            Supplier<Boolean> step = () -> withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> {
                     runDueTelegraphSteps(world, entity, state.steps(), ageTicks, state.source(), state.sourceDamageAmount(), state.lockedDirection());
                     return true;
                 })
             ));
+            if (finisher) withoutComboFeedback(step); else step.get();
             if (ageTicks < state.totalDelayTicks()) {
                 SCHEDULER.advancePending(key, state, ageTicks);
                 return false;
@@ -1643,7 +1675,14 @@ public final class CustomSkillRegistry {
 
             if (!SCHEDULER.isCurrent(key, state)) return false;
             if (state.runBodyOnComplete()) {
-                withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> executeSkillBody(world, entity, skill, state.source(), state.sourceDamageAmount(), state.lockedDirection()))));
+                Supplier<Boolean> body = () -> withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> executeSkillBody(world, entity, skill, state.source(), state.sourceDamageAmount(), state.lockedDirection()))));
+                if (finisher) {
+                    if (withoutComboFeedback(body)) withoutComboFeedback(() -> {
+                        WeaponFinishers.release((ServerPlayerEntity)entity,finisherSpell);
+                        return true;
+                    });
+                    else WeaponFinishers.cancel(entity.getUuid());
+                } else body.get();
             } else if (!cooldownOnStart(skill)) {
                 applyCooldowns(entity, skill);
             }

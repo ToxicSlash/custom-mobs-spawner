@@ -125,3 +125,10 @@ tasks.register('gemTierProgressionRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.skill.GemTierProgressionTest'
 }
 tasks.named('check') { dependsOn tasks.named('gemTierProgressionRegression') }
+
+tasks.register('weaponFinisherSnapshotRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.skill.WeaponFinisherSnapshotTest'
+}
+tasks.named('check') { dependsOn tasks.named('weaponFinisherSnapshotRegression') }

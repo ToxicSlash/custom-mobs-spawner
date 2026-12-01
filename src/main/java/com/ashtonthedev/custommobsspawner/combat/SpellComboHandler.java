@@ -76,7 +76,7 @@ public final class SpellComboHandler {
         if (!successful || world.isClient() || !(caster instanceof ServerPlayerEntity player) || !(target instanceof LivingEntity livingTarget)) {
             return;
         }
-        if (livingTarget == caster) {
+        if (livingTarget == caster || isComboGainSuppressed()) {
             return;
         }
 
@@ -93,7 +93,7 @@ public final class SpellComboHandler {
         CustomSkillRegistry.runSpellHit(player, livingTarget, spellInfo);
     }
 
-    private static boolean isComboGainSuppressed() {
+    public static boolean isComboGainSuppressed() {
         return COMBO_GAIN_SUPPRESSION_DEPTH.get() > 0;
     }
 

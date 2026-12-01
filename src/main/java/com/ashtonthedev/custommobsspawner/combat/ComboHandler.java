@@ -32,7 +32,7 @@ public final class ComboHandler {
     }
 
     public static void recordDamageSuccess(LivingEntity target, DamageSource source) {
-        if (target.getWorld().isClient() || SpellComboHandler.isSpellImpactActive()) {
+        if (target.getWorld().isClient() || SpellComboHandler.isSpellImpactActive() || SpellComboHandler.isComboGainSuppressed()) {
             return;
         }
 

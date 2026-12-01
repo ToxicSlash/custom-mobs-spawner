@@ -9,6 +9,10 @@
       "type": "effect",
       "id": "cmobs:flow",
       "min_level": 5
+    },
+    {
+      "type": "combo",
+      "min": 3
     }
   ],
   "cast": {
@@ -35,6 +39,6 @@
   },
   "cost": {
     "exhaust": 0.4,
-    "cooldown_duration": 10.0
+    "cooldown_duration": 12
   }
 }
