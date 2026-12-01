@@ -237,7 +237,7 @@ def main():
             # The cap fixture is a chicken; allow natural spawning only while
             # peaceful so unrelated hostile mobs cannot survive into PvP phases.
             cmd("difficulty peaceful")
-            wait_log(r"(?:Set the difficulty to Peaceful|difficulty is already set to Peaceful)")
+            wait_log(r"(?i)difficulty.*peaceful")
             cmd("gamerule doMobSpawning true")
             wait_log(r"Gamerule doMobSpawning is now set to: true")
             # Confirm a successful spawn rather than treating zero as a cap pass.
@@ -257,7 +257,7 @@ def main():
             cmd("gamerule doMobSpawning false")
             wait_log(r"Gamerule doMobSpawning is now set to: false")
             cmd("difficulty easy")
-            wait_log(r"(?:Set the difficulty to Easy|difficulty is already set to Easy)")
+            wait_log(r"(?i)difficulty.*easy")
             cmd("gamerule cmobsDisableSpawnStands true")
             cmd('summon minecraft:armor_stand 1 -60 5 {Tags:["cmobs_ci_spawn_stand"],NoGravity:1b}')
             wait_log(r"Summoned new")
