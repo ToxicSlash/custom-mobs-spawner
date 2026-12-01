@@ -48,7 +48,7 @@ def main():
         (server_dir / "eula.txt").write_text("eula=true\n")
         (server_dir / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=minecraft:flat\n"
-            "view-distance=4\nsimulation-distance=3\nspawn-protection=0\n")
+            "view-distance=4\nsimulation-distance=3\nspawn-protection=0\ndifficulty=easy\n")
         pack = server_dir / "world/datapacks/cmobs_ci_mp"
         datapath = pack / "data/cmobs_ci_mp/cmobs"
         datapath.mkdir(parents=True)
@@ -234,6 +234,10 @@ def main():
                     wait_log(r"Test failed")
                 else:
                     wait_log(rf"Test passed, count: {count}\b")
+            # The cap fixture is a chicken; allow natural spawning only while
+            # peaceful so unrelated hostile mobs cannot survive into PvP phases.
+            cmd("difficulty peaceful")
+            wait_log(r"(?:Set the difficulty to Peaceful|difficulty is already set to Peaceful)")
             cmd("gamerule doMobSpawning true")
             wait_log(r"Gamerule doMobSpawning is now set to: true")
             # Confirm a successful spawn rather than treating zero as a cap pass.
@@ -251,6 +255,9 @@ def main():
             exact_count("@e[tag=cmobs_ci_cap]", 1)
             print("CMOBS_MULTIPLAYER_SPAWN_CAP_OK")
             cmd("gamerule doMobSpawning false")
+            wait_log(r"Gamerule doMobSpawning is now set to: false")
+            cmd("difficulty easy")
+            wait_log(r"(?:Set the difficulty to Easy|difficulty is already set to Easy)")
             cmd("gamerule cmobsDisableSpawnStands true")
             cmd('summon minecraft:armor_stand 1 -60 5 {Tags:["cmobs_ci_spawn_stand"],NoGravity:1b}')
             wait_log(r"Summoned new")
