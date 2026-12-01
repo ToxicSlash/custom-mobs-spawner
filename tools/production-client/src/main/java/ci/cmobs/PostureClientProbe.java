@@ -29,6 +29,10 @@ public final class PostureClientProbe {
     private static boolean holdingBlock;
     private static int blockAttempts;
     private static String lastScreen = "";
+    private static String performancePhase = "";
+    private static long nextPerformanceSample;
+    private static int performanceSamples;
+    private static final StringBuilder performanceCsv = new StringBuilder();
     private static Object field(Class<?> owner, String name) throws Exception {
         Field f = owner.getDeclaredField(name);
         f.setAccessible(true);
@@ -83,6 +87,37 @@ public final class PostureClientProbe {
                 Files.writeString(COORD.resolve("block-released-" + me + ".ok"), "released");
             }
             if (phase.equals("stop")) { client.scheduleStop(); return; }
+            if (phase.startsWith("performance-") && !phase.contains("|")) {
+                if (phase.equals(completed)) return;
+                if (client.getNetworkHandler() == null || client.getOverlay() != null
+                        || client.world.getPlayers().size() < 2 || !client.player.isAlive()) return;
+                long now = System.nanoTime();
+                if (!phase.equals(performancePhase)) {
+                    performancePhase = phase;
+                    performanceSamples = 0;
+                    nextPerformanceSample = now + 2_000_000_000L;
+                    performanceCsv.setLength(0);
+                    performanceCsv.append("sample,fps,packets_sent_per_second,packets_received_per_second,heap_used_bytes,heap_committed_bytes,framebuffer_width,framebuffer_height\n");
+                }
+                if (now < nextPerformanceSample) return;
+                var connection = client.getNetworkHandler().getConnection();
+                Runtime runtime = Runtime.getRuntime();
+                performanceCsv.append(++performanceSamples).append(',')
+                        .append(client.getCurrentFps()).append(',')
+                        .append(connection.getAveragePacketsSent()).append(',')
+                        .append(connection.getAveragePacketsReceived()).append(',')
+                        .append(runtime.totalMemory() - runtime.freeMemory()).append(',')
+                        .append(runtime.totalMemory()).append(',')
+                        .append(client.getWindow().getFramebufferWidth()).append(',')
+                        .append(client.getWindow().getFramebufferHeight()).append('\n');
+                nextPerformanceSample = now + 1_000_000_000L;
+                if (performanceSamples == 10) {
+                    Files.writeString(COORD.resolve(phase + "-" + me + ".csv"), performanceCsv.toString());
+                    Files.writeString(COORD.resolve(phase + "-" + me + ".ok"), "10 samples");
+                    completed = phase;
+                }
+                return;
+            }
             if (phase.startsWith("combo-check-") && me.equals("CMobsA") && !phase.equals(completed)) {
                 int expected = Integer.parseInt(phase.substring("combo-check-".length()).split("-")[0]);
                 Class<?> hud = Class.forName(PREFIX + "ComboHudOverlay");

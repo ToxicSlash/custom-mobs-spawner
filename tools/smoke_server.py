@@ -293,9 +293,9 @@ def main():
                 def zero_crit(name):
                     selector = f"@e[tag=cmobs_ci_{name},limit=1]"
                     cmd(f"attribute {selector} zenith_attributes:crit_chance base set 0")
-                    wait(r"(?i)(?:set base value.*|base value of attribute.*set to )0(?:\.0+)?\s*$", 20)
+                    wait(r"(?i)base value for attribute Crit Chance for entity .* set to 0(?:\.0+)?\s*$", 20)
                     cmd(f"attribute {selector} zenith_attributes:crit_chance get")
-                    wait(r"(?i)value of attribute.*(?:is|:) 0(?:\.0+)?\s*$", 20)
+                    wait(r"(?i)value of attribute Crit Chance for entity .* is 0(?:\.0+)?\s*$", 20)
                 def spawn_skill(name, x, z):
                     cmd(f"csummon cmobs_ci:{name} {x} 110 {z}")
                     wait(f"Summoned custom mob cmobs_ci:{name}", 20)
@@ -514,9 +514,14 @@ def main():
                                     destination.mkdir(parents=True, exist_ok=True)
                                     shutil.copy2(report, destination / report.name)
                                     (destination / "profiling.txt").write_text(raw, encoding="utf-8")
+                                    # Preserve named CMobs sections in the workflow log as well as the raw artifact.
+                                    for profile_line in raw.splitlines():
+                                        if "cmobs" in profile_line.lower():
+                                            print("CMOBS_PERF_SECTION", label, profile_line.strip(), flush=True)
                                     (destination / "tps.txt").write_text(line.strip(), encoding="utf-8")
                                     metrics = {"workload": label, "tps_log": line.strip(),
-                                               "tick_csv_paths": sorted(tick_csv), "tick_samples": 0}
+                                               "tick_csv_paths": sorted(tick_csv), "tick_samples": 0,
+                                               "sample_kind": "vanilla ticking.csv ticktime; may include pacing, not isolated CPU work"}
                                     for name, contents in tick_csv.items():
                                         (destination / "ticking.csv").write_text(contents, encoding="utf-8")
                                         reader = csv.DictReader(io.StringIO(contents))
@@ -543,6 +548,8 @@ def main():
                                                               capture_output=True, text=True, timeout=15)
                                         (destination / "heap.txt").write_text(heap.stdout + heap.stderr, encoding="utf-8")
                                         metrics["heap_snapshot_exit"] = heap.returncode
+                                        for heap_line in heap.stdout.splitlines():
+                                            print("CMOBS_PERF_HEAP", label, heap_line.strip(), flush=True)
                                     except (OSError, subprocess.TimeoutExpired) as exc:
                                         metrics["heap_snapshot_error"] = str(exc)
                                     (destination / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")

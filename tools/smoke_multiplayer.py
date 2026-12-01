@@ -453,6 +453,36 @@ def main():
                 raise AssertionError("Respawn inherited previous combat state: " + str(state))
             phase("respawn-clean", "CMobsB", state)
             print("CMOBS_MULTIPLAYER_RESPAWN_CLEAN_OK")
+            # Static two-client baseline: same scene, no scripted attacks,
+            # compare idle and a stable visible posture bar without screenshots.
+            def performance(label):
+                (coord / "phase.txt").write_text("performance-" + label)
+                names = ("CMobsA", "CMobsB")
+                wait_files([coord / f"performance-{label}-{name}.ok" for name in names], 40)
+                import csv
+                import math
+                import statistics
+                for name in names:
+                    with (coord / f"performance-{label}-{name}.csv").open(encoding="utf-8") as source:
+                        samples = list(csv.DictReader(source))
+                    if len(samples) != 10:
+                        raise AssertionError("Missing performance samples: " + name)
+                    fields = ("fps", "packets_sent_per_second", "packets_received_per_second", "heap_used_bytes", "heap_committed_bytes")
+                    summary = {}
+                    for field in fields:
+                        values = [float(row[field]) for row in samples]
+                        if not all(math.isfinite(v) and v >= 0 for v in values):
+                            raise AssertionError("Invalid performance sample: " + field)
+                        summary[field] = {"mean": statistics.fmean(values), "min": min(values), "max": max(values)}
+                    print("CMOBS_CLIENT_PERFORMANCE", label, name, json.dumps(summary, sort_keys=True), flush=True)
+            performance("idle")
+            truth("CMobsB", "longDisplay")
+            performance_state = truth("CMobsB", "partial")
+            if not 0 < performance_state[0] < 100:
+                raise AssertionError("Performance fixture did not have visible damaged posture")
+            phase("performance-visible-setup", "CMobsB", performance_state)
+            performance("visible")
+            print("CMOBS_CLIENT_PERFORMANCE_OK")
 
 
 
