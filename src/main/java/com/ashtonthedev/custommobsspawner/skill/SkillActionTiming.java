@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.actionTargetMode;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -115,6 +117,93 @@ final class SkillActionTiming {
 
     static boolean hasActionInterval(JsonObject action) {
         return action.has("aura_interval_ticks") || action.has("interval_ticks");
+    }
+
+    static int auraSchedulerTickIntervalTicks(JsonObject aura) {
+        int intervalTicks = auraBaseTickIntervalTicks(aura);
+        intervalTicks = minActionListIntervalTicks(aura, "aura_tick", intervalTicks);
+        intervalTicks = minActionListIntervalTicks(aura, "aura_nearby", intervalTicks);
+        return intervalTicks;
+    }
+
+    static int auraBaseTickIntervalTicks(JsonObject aura) {
+        return aura.has("tick_interval_ticks") ? Math.max(1, aura.get("tick_interval_ticks").getAsInt()) : 20;
+    }
+
+    private static int minActionListIntervalTicks(JsonObject json, String key, int currentMin) {
+        if (!json.has(key) || !json.get(key).isJsonArray()) {
+            return currentMin;
+        }
+
+        int intervalTicks = currentMin;
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            JsonObject action = element.getAsJsonObject();
+            if (hasActionInterval(action)) {
+                intervalTicks = Math.min(intervalTicks, actionIntervalTicks(action));
+            }
+        }
+        return intervalTicks;
+    }
+
+    static boolean auraTargetScanReady(JsonObject json, int ageTicks) {
+        if (legacyAuraNearbyActionSetReady(json, ageTicks)) {
+            return true;
+        }
+        if (actionListHasReadyAction(json, "aura_nearby", ageTicks)) {
+            return true;
+        }
+        return auraTickTargetActionReady(json, ageTicks);
+    }
+
+    private static boolean legacyAuraNearbyActionSetReady(JsonObject json, int ageTicks) {
+        if (!hasLegacyActionSet(json, "aura_nearby")) {
+            return false;
+        }
+        int intervalTicks = auraBaseTickIntervalTicks(json);
+        return ageTicks <= 0 || ageTicks % intervalTicks == 0;
+    }
+
+    private static boolean hasLegacyActionSet(JsonObject json, String prefix) {
+        return json.has(prefix + "_effects")
+                || json.has(prefix + "_particles")
+                || json.has(prefix + "_sounds")
+                || json.has(prefix + "_functions")
+                || json.has(prefix + "_commands");
+    }
+
+    private static boolean actionListHasReadyAction(JsonObject json, String key, int ageTicks) {
+        if (!json.has(key) || !json.get(key).isJsonArray()) {
+            return false;
+        }
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            if (element.isJsonObject() && actionIntervalReady(element.getAsJsonObject(), ageTicks)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean auraTickTargetActionReady(JsonObject json, int ageTicks) {
+        if (!json.has("aura_tick") || !json.get("aura_tick").isJsonArray()) {
+            return false;
+        }
+        for (JsonElement element : json.getAsJsonArray("aura_tick")) {
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            JsonObject action = element.getAsJsonObject();
+            if (!actionIntervalReady(action, ageTicks)) {
+                continue;
+            }
+            String targetMode = actionTargetMode(action, "self");
+            if (!"self".equals(targetMode) && !"owner".equals(targetMode)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     record TelegraphStep(int delayTicks, JsonObject json) {

@@ -96,3 +96,10 @@ tasks.register('skillActionTimingRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillActionTimingTest'
 }
 tasks.named('check') { dependsOn tasks.named('skillActionTimingRegression') }
+
+tasks.register('skillParsingAndMathRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillParsingAndMathTest'
+}
+tasks.named('check') { dependsOn tasks.named('skillParsingAndMathRegression') }

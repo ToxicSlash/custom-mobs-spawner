@@ -3,6 +3,19 @@ package com.ashtonthedev.custommobsspawner.skill;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.TelegraphStep;
 
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.firstString;
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.firstInt;
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.smitherzGemType;
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.smitherzGemTier;
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.effectLevelBound;
+import static com.ashtonthedev.custommobsspawner.skill.SkillJson.actionTargetMode;
+import static com.ashtonthedev.custommobsspawner.skill.SkillSpellPower.adjustedSpell;
+import static com.ashtonthedev.custommobsspawner.skill.SkillSpellPower.spellPower;
+import static com.ashtonthedev.custommobsspawner.skill.SkillProjectileMath.projectileFlightTicks;
+import static com.ashtonthedev.custommobsspawner.skill.SkillProjectileMath.projectileHorizontalTravelFactor;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.auraSchedulerTickIntervalTicks;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.auraBaseTickIntervalTicks;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.auraTargetScanReady;
 import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.readTelegraphSteps;
 import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.readDelayedActionSteps;
 import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.hasDelayedActionList;
@@ -1233,53 +1246,6 @@ public final class CustomSkillRegistry {
         return false;
     }
 
-    private static String firstString(JsonObject json, String... keys) {
-        for (String key : keys) {
-            if (json.has(key)) {
-                return json.get(key).getAsString();
-            }
-        }
-        return null;
-    }
-
-    private static int firstInt(JsonObject json, int fallback, String... keys) {
-        for (String key : keys) {
-            if (json.has(key)) {
-                return json.get(key).getAsInt();
-            }
-        }
-        return fallback;
-    }
-
-    private static String smitherzGemType(String itemId) {
-        int colon = itemId.indexOf(':');
-        String path = colon >= 0 ? itemId.substring(colon + 1) : itemId;
-        if (!path.startsWith("t")) {
-            return path;
-        }
-
-        int underscore = path.indexOf('_');
-        return underscore > 0 && underscore + 1 < path.length() ? path.substring(underscore + 1) : path;
-    }
-
-    private static int smitherzGemTier(String itemId) {
-        int colon = itemId.indexOf(':');
-        String path = colon >= 0 ? itemId.substring(colon + 1) : itemId;
-        if (!path.startsWith("t")) {
-            return -1;
-        }
-
-        int underscore = path.indexOf('_');
-        if (underscore <= 1) {
-            return -1;
-        }
-        try {
-            return Integer.parseInt(path.substring(1, underscore));
-        } catch (NumberFormatException exception) {
-            return -1;
-        }
-    }
-
     private static boolean effectConditionPasses(LivingEntity entity, JsonObject condition) {
         if (!condition.has("id")) {
             return false;
@@ -1298,17 +1264,6 @@ public final class CustomSkillRegistry {
         int minLevel = effectLevelBound(condition, "min_level", "min", Integer.MIN_VALUE);
         int maxLevel = effectLevelBound(condition, "max_level", "max", Integer.MAX_VALUE);
         return level >= minLevel && level <= maxLevel;
-    }
-
-    private static int effectLevelBound(JsonObject condition, String directKey, String amountKey, int fallback) {
-        if (condition.has(directKey)) {
-            return condition.get(directKey).getAsInt();
-        }
-        if (!condition.has("amount") || !condition.get("amount").isJsonObject()) {
-            return fallback;
-        }
-        JsonObject amount = condition.getAsJsonObject("amount");
-        return amount.has(amountKey) ? amount.get(amountKey).getAsInt() : fallback;
     }
 
     private static boolean comboConditionPasses(LivingEntity entity, JsonObject condition) {
@@ -2311,16 +2266,6 @@ public final class CustomSkillRegistry {
             case "living", "target" -> true;
             default -> false;
         };
-    }
-
-    private static String actionTargetMode(JsonObject action, String fallback) {
-        if (action.has("selector") && action.get("selector").isJsonPrimitive()) {
-            return action.get("selector").getAsString();
-        }
-        if (action.has("target")) {
-            return action.get("target").getAsString();
-        }
-        return fallback;
     }
 
     private static void applyAction(ServerWorld world, LivingEntity entity, JsonObject action) {
@@ -3868,128 +3813,6 @@ public final class CustomSkillRegistry {
         damage(target, damageSource, amount, knockback, bypassInvulnerability);
     }
 
-    private static Spell adjustedSpell(Spell spell, JsonObject action) {
-        boolean hasImpactAdjustment = action.has("damage_override")
-                || action.has("impact_damage_multiplier")
-                || action.has("impact_min_power");
-        if (!hasImpactAdjustment || spell.impact == null || spell.impact.length == 0) {
-            return spell;
-        }
-
-        Spell adjusted = new Spell();
-        adjusted.school = spell.school;
-        adjusted.range = spell.range;
-        adjusted.group = spell.group;
-        adjusted.learn = spell.learn;
-        adjusted.mode = spell.mode;
-        adjusted.cast = spell.cast;
-        adjusted.item_use = spell.item_use;
-        adjusted.arrow_perks = spell.arrow_perks;
-        adjusted.release = spell.release;
-        adjusted.area_impact = spell.area_impact;
-        adjusted.cost = spell.cost;
-        adjusted.impact = new Spell.Impact[spell.impact.length];
-
-        for (int index = 0; index < spell.impact.length; index++) {
-            adjusted.impact[index] = adjustedImpact(spell.impact[index], action);
-        }
-        return adjusted;
-    }
-
-    private static Spell.Impact adjustedImpact(Spell.Impact impact, JsonObject action) {
-        if (impact == null) {
-            return null;
-        }
-
-        Spell.Impact adjusted = new Spell.Impact();
-        adjusted.school = impact.school;
-        adjusted.particles = impact.particles;
-        adjusted.sound = impact.sound;
-        adjusted.action = adjustedImpactAction(impact.action, action);
-        return adjusted;
-    }
-
-    private static Spell.Impact.Action adjustedImpactAction(Spell.Impact.Action impactAction, JsonObject action) {
-        if (impactAction == null) {
-            return null;
-        }
-
-        Spell.Impact.Action adjusted = new Spell.Impact.Action();
-        adjusted.type = impactAction.type;
-        adjusted.apply_to_caster = impactAction.apply_to_caster;
-        adjusted.min_power = action.has("impact_min_power") ? action.get("impact_min_power").getAsFloat() : impactAction.min_power;
-        adjusted.damage = adjustedImpactDamage(impactAction.damage, action);
-        adjusted.heal = impactAction.heal;
-        adjusted.status_effect = impactAction.status_effect;
-        adjusted.fire = impactAction.fire;
-        adjusted.spawn = impactAction.spawn;
-        adjusted.spawns = impactAction.spawns;
-        adjusted.teleport = impactAction.teleport;
-        return adjusted;
-    }
-
-    private static Spell.Impact.Action.Damage adjustedImpactDamage(Spell.Impact.Action.Damage damage, JsonObject action) {
-        if (damage == null) {
-            return null;
-        }
-
-        Spell.Impact.Action.Damage adjusted = new Spell.Impact.Action.Damage();
-        adjusted.bypass_iframes = damage.bypass_iframes;
-        adjusted.knockback = damage.knockback;
-        if (action.has("damage_override")) {
-            adjusted.spell_power_coefficient = action.get("damage_override").getAsFloat();
-        } else {
-            float multiplier = action.has("impact_damage_multiplier") ? action.get("impact_damage_multiplier").getAsFloat() : 1.0F;
-            adjusted.spell_power_coefficient = damage.spell_power_coefficient * Math.max(0.0F, multiplier);
-        }
-        return adjusted;
-    }
-
-    private static SpellPower.Result spellPower(LivingEntity caster, Spell spell, JsonObject action) {
-        SpellPower.Result power = SpellPower.getSpellPower(spell.school, caster);
-        if (action.has("damage_override")) {
-            double coefficient = firstDamageCoefficient(spell);
-            double baseValue = coefficient <= 0.0D ? action.get("damage_override").getAsDouble() : action.get("damage_override").getAsDouble() / coefficient;
-            return new SpellPower.Result(power.school(), Math.max(0.0D, baseValue), 0.0D, power.criticalDamage());
-        }
-        if (action.has("attack_damage_scale") || action.has("spell_power_scale") || action.has("flat_damage")) {
-            double attackDamageScale = action.has("attack_damage_scale") ? Math.max(0.0D, action.get("attack_damage_scale").getAsDouble()) : 0.0D;
-            double spellPowerScale = action.has("spell_power_scale") ? Math.max(0.0D, action.get("spell_power_scale").getAsDouble()) : 1.0D;
-            double flatDamage = action.has("flat_damage") ? Math.max(0.0D, action.get("flat_damage").getAsDouble()) : 0.0D;
-            double damage = flatDamage + caster.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE) * attackDamageScale + power.baseValue() * spellPowerScale;
-            double coefficient = firstDamageCoefficient(spell);
-            double baseValue = coefficient <= 0.0D ? damage : damage / coefficient;
-            return new SpellPower.Result(power.school(), Math.max(0.0D, baseValue), power.criticalChance(), power.criticalDamage());
-        }
-        double multiplier = action.has("power_multiplier")
-                ? Math.max(0.0D, action.get("power_multiplier").getAsDouble())
-                : action.has("damage_multiplier") ? Math.max(0.0D, action.get("damage_multiplier").getAsDouble()) : 1.0D;
-        if (multiplier == 1.0D) {
-            return power;
-        }
-        return new SpellPower.Result(
-                power.school(),
-                power.baseValue() * multiplier,
-                power.criticalChance(),
-                power.criticalDamage()
-        );
-    }
-
-    private static double firstDamageCoefficient(Spell spell) {
-        if (spell.impact == null) {
-            return 0.0D;
-        }
-        for (Spell.Impact impact : spell.impact) {
-            if (impact == null || impact.action == null || impact.action.damage == null) {
-                continue;
-            }
-            if (impact.action.damage.spell_power_coefficient > 0.0F) {
-                return impact.action.damage.spell_power_coefficient;
-            }
-        }
-        return 0.0D;
-    }
-
     private static LivingEntity resolveSpellTarget(LivingEntity caster, JsonObject action) {
         LivingEntity target = currentTarget(caster);
         if (target != null) {
@@ -4266,42 +4089,6 @@ public final class CustomSkillRegistry {
         return target.getPos().add(0.0D, target.getHeight() * targetYScale, 0.0D);
     }
 
-    private static double projectileFlightTicks(double deltaY, double horizontalDistance, double verticalVelocity, double gravity, double drag, double fallbackHorizontalVelocity) {
-        if (gravity <= 0.0D) {
-            if (Math.abs(verticalVelocity) > 0.001D) {
-                return Math.max(1.0D, Math.abs(deltaY / verticalVelocity));
-            }
-            return Math.max(1.0D, horizontalDistance / Math.max(0.001D, fallbackHorizontalVelocity));
-        }
-
-        double y = 0.0D;
-        double velocityY = verticalVelocity;
-        double previousY = y;
-        double safeDrag = Math.max(0.0D, Math.min(1.0D, drag));
-        for (int tick = 1; tick <= 200; tick++) {
-            previousY = y;
-            y += velocityY;
-            velocityY = velocityY * safeDrag - gravity;
-            if (velocityY <= 0.0D && y <= deltaY) {
-                double segment = previousY - y;
-                if (Math.abs(segment) < 0.001D) {
-                    return tick;
-                }
-                double partial = Math.max(0.0D, Math.min(1.0D, (previousY - deltaY) / segment));
-                return Math.max(1.0D, tick - 1 + partial);
-            }
-        }
-        return Math.max(1.0D, horizontalDistance / Math.max(0.001D, fallbackHorizontalVelocity));
-    }
-
-    private static double projectileHorizontalTravelFactor(double flightTicks, double drag) {
-        double safeDrag = Math.max(0.0D, Math.min(1.0D, drag));
-        if (safeDrag >= 0.999D) {
-            return Math.max(1.0D, flightTicks);
-        }
-        return Math.max(1.0D, (1.0D - Math.pow(safeDrag, flightTicks)) / (1.0D - safeDrag));
-    }
-
     private static void applyProjectileHitActions(ServerWorld world, LivingEntity owner, LivingEntity context, JsonObject projectileConfig, String key, Vec3d impactPos) {
         if (!projectileConfig.has(key) || !projectileConfig.get(key).isJsonArray()) {
             return;
@@ -4388,35 +4175,6 @@ public final class CustomSkillRegistry {
         applyActionSet(world, anchor, action, "aura_start", 0);
     }
 
-    private static int auraSchedulerTickIntervalTicks(JsonObject aura) {
-        int intervalTicks = auraBaseTickIntervalTicks(aura);
-        intervalTicks = minActionListIntervalTicks(aura, "aura_tick", intervalTicks);
-        intervalTicks = minActionListIntervalTicks(aura, "aura_nearby", intervalTicks);
-        return intervalTicks;
-    }
-
-    private static int auraBaseTickIntervalTicks(JsonObject aura) {
-        return aura.has("tick_interval_ticks") ? Math.max(1, aura.get("tick_interval_ticks").getAsInt()) : 20;
-    }
-
-    private static int minActionListIntervalTicks(JsonObject json, String key, int currentMin) {
-        if (!json.has(key) || !json.get(key).isJsonArray()) {
-            return currentMin;
-        }
-
-        int intervalTicks = currentMin;
-        for (JsonElement element : json.getAsJsonArray(key)) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject action = element.getAsJsonObject();
-            if (hasActionInterval(action)) {
-                intervalTicks = Math.min(intervalTicks, actionIntervalTicks(action));
-            }
-        }
-        return intervalTicks;
-    }
-
     private static void applyAuraTick(ServerWorld world, LivingEntity anchor, JsonObject json, int ageTicks) {
         applyActionSet(world, anchor, json, "aura_tick", ageTicks);
 
@@ -4436,64 +4194,6 @@ public final class CustomSkillRegistry {
             applyActionSet(world, target, json, "aura_nearby", ageTicks);
             applyAuraTargetActions(world, anchor, target, json, ageTicks);
         }
-    }
-
-    private static boolean auraTargetScanReady(JsonObject json, int ageTicks) {
-        if (legacyAuraNearbyActionSetReady(json, ageTicks)) {
-            return true;
-        }
-        if (actionListHasReadyAction(json, "aura_nearby", ageTicks)) {
-            return true;
-        }
-        return auraTickTargetActionReady(json, ageTicks);
-    }
-
-    private static boolean legacyAuraNearbyActionSetReady(JsonObject json, int ageTicks) {
-        if (!hasLegacyActionSet(json, "aura_nearby")) {
-            return false;
-        }
-        int intervalTicks = auraBaseTickIntervalTicks(json);
-        return ageTicks <= 0 || ageTicks % intervalTicks == 0;
-    }
-
-    private static boolean hasLegacyActionSet(JsonObject json, String prefix) {
-        return json.has(prefix + "_effects")
-                || json.has(prefix + "_particles")
-                || json.has(prefix + "_sounds")
-                || json.has(prefix + "_functions")
-                || json.has(prefix + "_commands");
-    }
-
-    private static boolean actionListHasReadyAction(JsonObject json, String key, int ageTicks) {
-        if (!json.has(key) || !json.get(key).isJsonArray()) {
-            return false;
-        }
-        for (JsonElement element : json.getAsJsonArray(key)) {
-            if (element.isJsonObject() && actionIntervalReady(element.getAsJsonObject(), ageTicks)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean auraTickTargetActionReady(JsonObject json, int ageTicks) {
-        if (!json.has("aura_tick") || !json.get("aura_tick").isJsonArray()) {
-            return false;
-        }
-        for (JsonElement element : json.getAsJsonArray("aura_tick")) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject action = element.getAsJsonObject();
-            if (!actionIntervalReady(action, ageTicks)) {
-                continue;
-            }
-            String targetMode = actionTargetMode(action, "self");
-            if (!"self".equals(targetMode) && !"owner".equals(targetMode)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void applyAuraTargetActions(ServerWorld world, LivingEntity anchor, LivingEntity target, JsonObject json, int ageTicks) {
