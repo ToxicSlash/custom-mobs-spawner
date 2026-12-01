@@ -117,3 +117,11 @@ tasks.register('skillSchedulerRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillSchedulerTest'
 }
 tasks.named('check') { dependsOn tasks.named('skillSchedulerRegression') }
+
+// Verify tier scaling without booting a Minecraft world.
+tasks.register('gemTierProgressionRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.skill.GemTierProgressionTest'
+}
+tasks.named('check') { dependsOn tasks.named('gemTierProgressionRegression') }

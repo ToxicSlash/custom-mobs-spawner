@@ -119,6 +119,7 @@ import java.util.function.Supplier;
 public final class CustomSkillRegistry {
     public static final Identifier FAILED_ATTACK_PACKET = new Identifier("cmobs", "failed_attack");
     private static final Map<Identifier, CustomSkillDefinition> SKILLS = new ConcurrentHashMap<>();
+    private static final Map<Identifier, GemTierProgression.Compiled> TIERED_GEM_SKILLS = new ConcurrentHashMap<>();
     private static final Map<SkillTrigger, List<CustomSkillDefinition>> SKILLS_BY_TRIGGER = new ConcurrentHashMap<>();
     private static final Set<Identifier> PLAYER_SKILLS = ConcurrentHashMap.newKeySet();
     private static final SkillCooldownState<Identifier> COOLDOWNS = new SkillCooldownState<>();
@@ -189,6 +190,7 @@ public final class CustomSkillRegistry {
 
     public static void replaceAll(Collection<CustomSkillDefinition> skills) {
         SKILLS.clear();
+        TIERED_GEM_SKILLS.clear();
         SKILLS_BY_TRIGGER.clear();
         PLAYER_SKILLS.clear();
         COOLDOWNS.clear();
@@ -209,6 +211,8 @@ public final class CustomSkillRegistry {
         Map<SkillTrigger, List<CustomSkillDefinition>> byTrigger = new EnumMap<>(SkillTrigger.class);
         for (CustomSkillDefinition skill : skills) {
             SKILLS.put(skill.id(), skill);
+            GemTierProgression.Compiled progression = GemTierProgression.compile(skill);
+            if (progression != null) TIERED_GEM_SKILLS.put(skill.id(), progression);
             SKILL_TAGS.put(skill.id(), buildSkillTag(skill.id()));
             byTrigger.computeIfAbsent(skill.trigger(), ignored -> new ArrayList<>()).add(skill);
             if (skill.playerSkill()) {
@@ -754,7 +758,10 @@ public final class CustomSkillRegistry {
         }
     }
 
-    private static boolean runSkillInContext(ServerWorld world, LivingEntity entity, CustomSkillDefinition skill, DamageSource source, float sourceDamageAmount) {
+    private static boolean runSkillInContext(ServerWorld world, LivingEntity entity, CustomSkillDefinition originalSkill, DamageSource source, float sourceDamageAmount) {
+        GemTierProgression.Compiled progression = TIERED_GEM_SKILLS.get(originalSkill.id());
+        CustomSkillDefinition skill = progression == null ? originalSkill : progression.select(entity);
+        if (skill == null) return false;
         if (isOnCooldown(entity, skill)) {
             debugSkill(skill.json(), () -> "Skill " + skill.id() + " blocked by cooldown for " + entity.getName().getString());
             return false;

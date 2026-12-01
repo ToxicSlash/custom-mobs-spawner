@@ -1,6 +1,6 @@
 {
     "trigger":  "on_ranged_hit",
-    "chance":  1.25,
+    "chance":  0.25,
     "proc_coefficient":  {
                              "type":  "attack_speed",
                              "baseline_attack_speed":  1.6,
