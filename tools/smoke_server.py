@@ -293,7 +293,7 @@ def main():
                 def zero_crit(name):
                     selector = f"@e[tag=cmobs_ci_{name},limit=1]"
                     cmd(f"attribute {selector} zenith_attributes:crit_chance base set 0")
-                    wait(r"(?i)set base value.*0(?:\.0+)?\b", 20)
+                    wait(r"(?i)(?:set base value.*|base value of attribute.*set to )0(?:\.0+)?\s*$", 20)
                     cmd(f"attribute {selector} zenith_attributes:crit_chance get")
                     wait(r"(?i)value of attribute.*(?:is|:) 0(?:\.0+)?\s*$", 20)
                 def spawn_skill(name, x, z):
