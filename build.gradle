@@ -88,3 +88,11 @@ tasks.register('postureDisplayRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.combat.PostureDisplaySnapshotTest'
 }
 tasks.named('check') { dependsOn tasks.named('postureDisplayRegression') }
+
+// Stateless scheduler regression: no world or optional mod initialization.
+tasks.register('skillActionTimingRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillActionTimingTest'
+}
+tasks.named('check') { dependsOn tasks.named('skillActionTimingRegression') }

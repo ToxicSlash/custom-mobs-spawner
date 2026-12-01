@@ -1,6 +1,16 @@
 package com.ashtonthedev.custommobsspawner.skill;
 
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
+import com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.TelegraphStep;
+
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.readTelegraphSteps;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.readDelayedActionSteps;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.hasDelayedActionList;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.isDelayOnlyAction;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.actionDelayTicks;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.actionIntervalReady;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.actionIntervalTicks;
+import static com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.hasActionInterval;
 import com.ashtonthedev.custommobsspawner.combat.ModItemTags;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
@@ -1699,92 +1709,6 @@ public final class CustomSkillRegistry {
         return direction.normalize();
     }
 
-    private static List<TelegraphStep> readTelegraphSteps(JsonElement telegraphJson) {
-        List<TelegraphStep> steps = new ArrayList<>();
-        if (telegraphJson.isJsonObject()) {
-            JsonObject step = telegraphJson.getAsJsonObject();
-            int delayTicks = step.has("delay_ticks") ? Math.max(0, step.get("delay_ticks").getAsInt()) : 10;
-            steps.add(new TelegraphStep(delayTicks, step));
-            return steps;
-        }
-        if (!telegraphJson.isJsonArray()) {
-            return steps;
-        }
-
-        int cumulativeDelay = 0;
-        for (JsonElement element : telegraphJson.getAsJsonArray()) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject step = element.getAsJsonObject();
-            cumulativeDelay += step.has("delay_ticks") ? Math.max(0, step.get("delay_ticks").getAsInt()) : 0;
-            steps.add(new TelegraphStep(cumulativeDelay, step));
-        }
-        return steps;
-    }
-
-    private static List<TelegraphStep> readDelayedActionSteps(JsonElement actionsJson) {
-        List<TelegraphStep> steps = new ArrayList<>();
-        if (!actionsJson.isJsonArray()) {
-            return steps;
-        }
-
-        int cumulativeDelay = 0;
-        for (JsonElement element : actionsJson.getAsJsonArray()) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject action = element.getAsJsonObject();
-            if (isDelayOnlyAction(action)) {
-                cumulativeDelay += actionDelayTicks(action);
-                continue;
-            }
-            if (action.has("delay_ticks")) {
-                cumulativeDelay += Math.max(0, action.get("delay_ticks").getAsInt());
-            }
-
-            JsonObject step = new JsonObject();
-            JsonArray actions = new JsonArray();
-            actions.add(action);
-            step.add("actions", actions);
-            steps.add(new TelegraphStep(cumulativeDelay, step));
-        }
-        return steps;
-    }
-
-    private static boolean hasDelayedActionList(JsonObject json, String key) {
-        if (!json.has(key) || !json.get(key).isJsonArray()) {
-            return false;
-        }
-        for (JsonElement element : json.getAsJsonArray(key)) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject action = element.getAsJsonObject();
-            if (action.has("delay_ticks") || isDelayOnlyAction(action)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isDelayOnlyAction(JsonObject action) {
-        if (!action.has("type")) {
-            return action.has("delay_ticks") || action.has("ticks");
-        }
-        return "delay".equals(action.get("type").getAsString());
-    }
-
-    private static int actionDelayTicks(JsonObject action) {
-        if (action.has("delay_ticks")) {
-            return Math.max(0, action.get("delay_ticks").getAsInt());
-        }
-        if (action.has("ticks")) {
-            return Math.max(0, action.get("ticks").getAsInt());
-        }
-        return 0;
-    }
-
     private static void tickPendingSkills(MinecraftServer server) {
         PENDING_SKILLS.entrySet().removeIf(entry -> {
             PendingSkillKey key = entry.getKey();
@@ -2327,25 +2251,6 @@ public final class CustomSkillRegistry {
             }
             applyAction(world, entity, action, source, sourceDamageAmount, lockedDirection);
         }
-    }
-
-    private static boolean actionIntervalReady(JsonObject action, int ageTicks) {
-        int intervalTicks = actionIntervalTicks(action);
-        return ageTicks <= 0 || ageTicks % intervalTicks == 0;
-    }
-
-    private static int actionIntervalTicks(JsonObject action) {
-        if (action.has("aura_interval_ticks")) {
-            return Math.max(1, action.get("aura_interval_ticks").getAsInt());
-        }
-        if (action.has("interval_ticks")) {
-            return Math.max(1, action.get("interval_ticks").getAsInt());
-        }
-        return 1;
-    }
-
-    private static boolean hasActionInterval(JsonObject action) {
-        return action.has("aura_interval_ticks") || action.has("interval_ticks");
     }
 
     private static boolean isDamageAction(JsonObject action) {
@@ -5207,9 +5112,6 @@ public final class CustomSkillRegistry {
         private PendingSkillState withAgeTicks(int ageTicks) {
             return new PendingSkillState(ageTicks, steps, source, sourceDamageAmount, lockedDirection, targetId, runBodyOnComplete, procCoefficient, comboCount);
         }
-    }
-
-    private record TelegraphStep(int delayTicks, JsonObject json) {
     }
 
     private record ScheduledActionState(UUID entityId, int ageTicks, List<TelegraphStep> steps, DamageSource source, float sourceDamageAmount, Vec3d lockedDirection, UUID targetId, float procCoefficient, int comboCount) {
