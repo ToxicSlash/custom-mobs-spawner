@@ -61,6 +61,7 @@ def main():
                                        "nbt": "{NoAI:1b,PersistenceRequired:1b}"})
         fixture("spawn_rules", "cap", {"custom_mob": "cmobs_ci_mp:cap", "extra_spawn": True,
                                       "chance": 1, "interval_ticks": 5, "attempts_per_player": 12,
+                                      "spawn_group": "creature",
                                       "min_distance": 12, "max_distance": 22, "mob_cap": 1,
                                       "blocks": ["minecraft:grass_block"], "dimensions": ["minecraft:overworld"],
                                       "obey_do_mob_spawning": True})

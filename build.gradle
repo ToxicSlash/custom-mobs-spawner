@@ -110,3 +110,10 @@ tasks.register('skillCooldownStateRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillCooldownStateTest'
 }
 tasks.named('check') { dependsOn tasks.named('skillCooldownStateRegression') }
+
+tasks.register('skillSchedulerRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.skill.SkillSchedulerTest'
+}
+tasks.named('check') { dependsOn tasks.named('skillSchedulerRegression') }

@@ -2,6 +2,9 @@ package com.ashtonthedev.custommobsspawner.skill;
 
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.skill.SkillActionTiming.TelegraphStep;
+import com.ashtonthedev.custommobsspawner.skill.SkillScheduler.PendingSkillKey;
+import com.ashtonthedev.custommobsspawner.skill.SkillScheduler.PendingSkillState;
+import com.ashtonthedev.custommobsspawner.skill.SkillScheduler.ScheduledActionState;
 
 import static com.ashtonthedev.custommobsspawner.skill.SkillJson.firstString;
 import static com.ashtonthedev.custommobsspawner.skill.SkillJson.firstInt;
@@ -123,8 +126,7 @@ public final class CustomSkillRegistry {
     private static final Map<UUID, StanceState> ACTIVE_STANCES = new ConcurrentHashMap<>();
     private static final Map<UUID, AuraState> ACTIVE_AURAS = new ConcurrentHashMap<>();
     private static final Set<UUID> RETIRED_AURAS = ConcurrentHashMap.newKeySet();
-    private static final Map<PendingSkillKey, PendingSkillState> PENDING_SKILLS = new ConcurrentHashMap<>();
-    private static final Map<UUID, ScheduledActionState> SCHEDULED_ACTIONS = new ConcurrentHashMap<>();
+    private static final SkillScheduler SCHEDULER = new SkillScheduler();
     private static final Map<UUID, SkillProjectileState> SKILL_PROJECTILES = new ConcurrentHashMap<>();
     private static final Map<UUID, GrenadeProjectileState> GRENADE_PROJECTILES = new ConcurrentHashMap<>();
     private static final Map<UUID, SpellProjectileDamageOverride> SPELL_PROJECTILE_DAMAGE_OVERRIDES = new ConcurrentHashMap<>();
@@ -193,8 +195,7 @@ public final class CustomSkillRegistry {
         ACTIVE_STANCES.clear();
         RETIRED_AURAS.addAll(ACTIVE_AURAS.keySet());
         ACTIVE_AURAS.clear();
-        PENDING_SKILLS.clear();
-        SCHEDULED_ACTIONS.clear();
+        SCHEDULER.clear();
         SKILL_PROJECTILES.clear();
         GRENADE_PROJECTILES.clear();
         SPELL_PROJECTILE_DAMAGE_OVERRIDES.clear();
@@ -666,9 +667,8 @@ public final class CustomSkillRegistry {
         } else {
             ACTIVE_STANCES.remove(uuid);
         }
-        PENDING_SKILLS.keySet().removeIf(key -> key.entityId().equals(uuid));
+        SCHEDULER.cancel(uuid);
         COOLDOWNS.clearSpellRolls(uuid);
-        SCHEDULED_ACTIONS.entrySet().removeIf(entry -> entry.getValue().entityId().equals(uuid));
         MinecraftServer server = entity.getServer();
         SKILL_PROJECTILES.entrySet().removeIf(entry -> {
             if (!entry.getValue().ownerId().equals(uuid)) {
@@ -1517,7 +1517,7 @@ public final class CustomSkillRegistry {
 
     private static boolean isOnCooldown(LivingEntity entity, CustomSkillDefinition skill) {
         UUID uuid = entity.getUuid();
-        if (PENDING_SKILLS.containsKey(new PendingSkillKey(uuid, skill.id()))) {
+        if (SCHEDULER.hasPending(new PendingSkillKey(uuid, skill.id()))) {
             return true;
         }
         return COOLDOWNS.isOnCooldown(uuid, skill.id());
@@ -1554,7 +1554,7 @@ public final class CustomSkillRegistry {
 
     private static boolean scheduleTelegraph(ServerWorld world, LivingEntity entity, CustomSkillDefinition skill, DamageSource source, float sourceDamageAmount, JsonElement telegraphJson) {
         PendingSkillKey key = new PendingSkillKey(entity.getUuid(), skill.id());
-        if (PENDING_SKILLS.containsKey(key)) {
+        if (SCHEDULER.hasPending(key)) {
             return false;
         }
 
@@ -1564,7 +1564,7 @@ public final class CustomSkillRegistry {
         }
 
         Vec3d lockedDirection = lockedTelegraphDirection(entity, skill.json());
-        PENDING_SKILLS.put(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), true, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
+        SCHEDULER.putPending(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), true, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
         if (cooldownOnStart(skill)) {
             applyCooldowns(entity, skill);
         }
@@ -1574,7 +1574,7 @@ public final class CustomSkillRegistry {
 
     private static boolean scheduleDelayedActions(ServerWorld world, LivingEntity entity, CustomSkillDefinition skill, DamageSource source, float sourceDamageAmount, JsonElement actionsJson) {
         PendingSkillKey key = new PendingSkillKey(entity.getUuid(), skill.id());
-        if (PENDING_SKILLS.containsKey(key)) {
+        if (SCHEDULER.hasPending(key)) {
             return false;
         }
 
@@ -1588,7 +1588,7 @@ public final class CustomSkillRegistry {
         // Register before the immediate action. If it cancels the owner,
         // cancelFor can remove the actual pending entry rather than miss it.
         if (totalDelayTicks > 0) {
-            PENDING_SKILLS.put(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), false, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
+            SCHEDULER.putPending(key, new PendingSkillState(0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), false, ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
         }
         if (cooldownOnStart(skill)) {
             applyCooldowns(entity, skill);
@@ -1615,15 +1615,13 @@ public final class CustomSkillRegistry {
     }
 
     private static void tickPendingSkills(MinecraftServer server) {
-        PENDING_SKILLS.entrySet().removeIf(entry -> {
-            PendingSkillKey key = entry.getKey();
+        SCHEDULER.tickPending((key, state) -> {
             LivingEntity entity = findLivingEntity(server, key.entityId());
             CustomSkillDefinition skill = SKILLS.get(key.skillId());
             if (entity == null || !entity.isAlive() || skill == null || !(entity.getWorld() instanceof ServerWorld world)) {
                 return true;
             }
 
-            PendingSkillState state = entry.getValue();
             int ageTicks = state.ageTicks() + 1;
             LivingEntity target = findLivingEntity(server, state.targetId());
             withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> {
@@ -1632,11 +1630,11 @@ public final class CustomSkillRegistry {
                 })
             ));
             if (ageTicks < state.totalDelayTicks()) {
-                PENDING_SKILLS.replace(key, state, state.withAgeTicks(ageTicks));
+                SCHEDULER.advancePending(key, state, ageTicks);
                 return false;
             }
 
-            if (PENDING_SKILLS.get(key) != state) return false;
+            if (!SCHEDULER.isCurrent(key, state)) return false;
             if (state.runBodyOnComplete()) {
                 withProcCoefficient(state.procCoefficient(), () -> withComboCount(state.comboCount(), () -> withTargetContext(entity, target, () -> executeSkillBody(world, entity, skill, state.source(), state.sourceDamageAmount(), state.lockedDirection()))));
             } else if (!cooldownOnStart(skill)) {
@@ -2463,7 +2461,7 @@ public final class CustomSkillRegistry {
         if (steps.isEmpty()) {
             return;
         }
-        SCHEDULED_ACTIONS.put(UUID.randomUUID(), new ScheduledActionState(entity.getUuid(), 0, steps, null, 0.0F, null, currentContextTargetId(entity), ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
+        SCHEDULER.putScheduled(UUID.randomUUID(), new ScheduledActionState(entity.getUuid(), 0, steps, null, 0.0F, null, currentContextTargetId(entity), ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
     }
 
     private static boolean scheduleStandaloneDelayedActions(ServerWorld world, LivingEntity entity, JsonElement actionsJson, DamageSource source, float sourceDamageAmount, Vec3d lockedDirection) {
@@ -2475,14 +2473,13 @@ public final class CustomSkillRegistry {
         runDueTelegraphSteps(world, entity, steps, 0, source, sourceDamageAmount, lockedDirection);
         int totalDelayTicks = steps.get(steps.size() - 1).delayTicks();
         if (totalDelayTicks > 0) {
-            SCHEDULED_ACTIONS.put(UUID.randomUUID(), new ScheduledActionState(entity.getUuid(), 0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
+            SCHEDULER.putScheduled(UUID.randomUUID(), new ScheduledActionState(entity.getUuid(), 0, steps, source, sourceDamageAmount, lockedDirection, currentContextTargetId(entity), ACTIVE_PROC_COEFFICIENT.get(), activeComboCount(entity)));
         }
         return true;
     }
 
     private static void tickScheduledActions(MinecraftServer server) {
-        SCHEDULED_ACTIONS.entrySet().removeIf(entry -> {
-            ScheduledActionState state = entry.getValue();
+        SCHEDULER.tickScheduled((id, state) -> {
             LivingEntity entity = findLivingEntity(server, state.entityId());
             if (entity == null || !entity.isAlive() || !(entity.getWorld() instanceof ServerWorld world)) {
                 return true;
@@ -2496,7 +2493,7 @@ public final class CustomSkillRegistry {
                 })
             ));
             if (ageTicks < state.totalDelayTicks()) {
-                SCHEDULED_ACTIONS.replace(entry.getKey(), state, state.withAgeTicks(ageTicks));
+                SCHEDULER.advanceScheduled(id, state, ageTicks);
                 return false;
             }
             return true;
@@ -4519,30 +4516,7 @@ public final class CustomSkillRegistry {
         }
     }
 
-    private record PendingSkillKey(UUID entityId, Identifier skillId) {
-    }
-
     private record Rotation(float yaw, float pitch) {
-    }
-
-    private record PendingSkillState(int ageTicks, List<TelegraphStep> steps, DamageSource source, float sourceDamageAmount, Vec3d lockedDirection, UUID targetId, boolean runBodyOnComplete, float procCoefficient, int comboCount) {
-        private int totalDelayTicks() {
-            return steps.isEmpty() ? 0 : steps.get(steps.size() - 1).delayTicks();
-        }
-
-        private PendingSkillState withAgeTicks(int ageTicks) {
-            return new PendingSkillState(ageTicks, steps, source, sourceDamageAmount, lockedDirection, targetId, runBodyOnComplete, procCoefficient, comboCount);
-        }
-    }
-
-    private record ScheduledActionState(UUID entityId, int ageTicks, List<TelegraphStep> steps, DamageSource source, float sourceDamageAmount, Vec3d lockedDirection, UUID targetId, float procCoefficient, int comboCount) {
-        private int totalDelayTicks() {
-            return steps.isEmpty() ? 0 : steps.get(steps.size() - 1).delayTicks();
-        }
-
-        private ScheduledActionState withAgeTicks(int ageTicks) {
-            return new ScheduledActionState(entityId, ageTicks, steps, source, sourceDamageAmount, lockedDirection, targetId, procCoefficient, comboCount);
-        }
     }
 
     private record SkillTargetContext(UUID ownerId, UUID targetId) {
