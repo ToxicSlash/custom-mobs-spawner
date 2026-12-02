@@ -88,6 +88,8 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
     private float customMobsSpawner$applyMobStaggerDamageBonus(float amount, DamageSource source) {
         amount = customMobsSpawner$applySpellRageDamageBonus(amount, source);
         amount = com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.rangedMarkDamage((LivingEntity)(Object)this,source,amount);
+        if (MeleeAttackContext.isPrimaryHit((LivingEntity)(Object)this,source))
+            amount = com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.juggernautDamage((LivingEntity)(Object)this,source,amount);
         if ((Object) this instanceof LivingEntity livingEntity) {
             amount = MobPostureHandler.modifyIncomingDamage(livingEntity, source, amount);
         }

@@ -26,6 +26,13 @@ public final class MeleeAttackContext {
         attacks.push(new Attack(player, target, player.getServer().getTicks()));
     }
 
+    public static boolean isPrimaryHit(LivingEntity target, DamageSource source) {
+        Deque<Attack> attacks=ACTIVE.get();
+        if (attacks==null || attacks.isEmpty() || !source.isOf(DamageTypes.PLAYER_ATTACK)) return false;
+        Attack attack=attacks.peek();
+        return !attack.accepted && attack.target==target && source.getAttacker()==attack.player && source.getSource()==attack.player;
+    }
+
     public static void recordDamageSuccess(LivingEntity target, DamageSource source) {
         Deque<Attack> attacks = ACTIVE.get();
         if (attacks == null || attacks.isEmpty() || !source.isOf(DamageTypes.PLAYER_ATTACK)) return;

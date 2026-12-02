@@ -479,6 +479,21 @@ public final class PostureServerProbe implements ModInitializer {
                     }
                     if(!thunderstorm || overload) throw new IllegalStateException("Tier V Citrine must replace radial overload with thunderstorm");
                     System.out.println("CMOBS_THUNDERSTORM_RELEASE_OK");
+                    // Exercise the stored-force path with real server entities, while retaining the same release fixture.
+                    if (living instanceof net.minecraft.entity.mob.MobEntity) {
+                        var incoming=player.getDamageSources().mobAttack(living);
+                        finishers.getMethod("onDefended",ServerPlayerEntity.class,net.minecraft.entity.damage.DamageSource.class,float.class,boolean.class)
+                            .invoke(null,player,incoming,12f,true);
+                        double stored=((Number)getField(evolved.getClass(),"storedForce",evolved)).doubleValue();
+                        if(stored<=0 || stored>40) throw new IllegalStateException("Juggernaut charge not bounded");
+                        var attack=player.getDamageSources().playerAttack(player);
+                        float boosted=(float)finishers.getMethod("juggernautDamage",LivingEntity.class,net.minecraft.entity.damage.DamageSource.class,float.class)
+                            .invoke(null,living,attack,5f);
+                        if(boosted<=5) throw new IllegalStateException("Juggernaut primary damage not increased");
+                        finishers.getMethod("onMeleeHit",ServerPlayerEntity.class,LivingEntity.class).invoke(null,player,living);
+                        if(((Number)getField(evolved.getClass(),"storedForce",evolved)).doubleValue()!=0)
+                            throw new IllegalStateException("Juggernaut charge not consumed");
+                    }
                     player.removeStatusEffect(surge);
                     player.removeStatusEffect(ward);
                     Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");

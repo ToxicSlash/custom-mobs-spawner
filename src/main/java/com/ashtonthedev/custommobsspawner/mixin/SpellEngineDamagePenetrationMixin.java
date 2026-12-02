@@ -14,6 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = SpellHelper.class, priority = 1500)
 public abstract class SpellEngineDamagePenetrationMixin {
+    @org.spongepowered.asm.mixin.Unique
+    private static final ThreadLocal<java.util.ArrayDeque<Float>> cmobs$healingBefore = new ThreadLocal<>();
     @Inject(
             method = "performImpacts(Lnet/minecraft/world/World;Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/entity/Entity;Lnet/minecraft/entity/Entity;Lnet/spell_engine/api/spell/SpellInfo;Lnet/spell_engine/internals/SpellHelper$ImpactContext;)Z",
             at = @At("HEAD")
@@ -65,6 +67,14 @@ public abstract class SpellEngineDamagePenetrationMixin {
     ) {
         SpellComboHandler.beginSpellImpact();
         SpellDamagePenetrationCompat.beginSpellDamage();
+        var stack=cmobs$healingBefore.get();
+        boolean tracked=caster instanceof net.minecraft.server.network.ServerPlayerEntity player
+            && target instanceof LivingEntity living
+            && com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.trackHealing(player,living,spellInfo);
+        if(tracked || stack!=null) {
+            if(stack==null){stack=new java.util.ArrayDeque<>();cmobs$healingBefore.set(stack);}
+            stack.push(tracked?((LivingEntity)target).getHealth():-1f);
+        }
     }
 
     @Inject(
@@ -82,6 +92,14 @@ public abstract class SpellEngineDamagePenetrationMixin {
             CallbackInfoReturnable<Boolean> cir
     ) {
         SpellDamagePenetrationCompat.endSpellDamage();
+        var stack=cmobs$healingBefore.get();
+        if(stack!=null && !stack.isEmpty()) {
+            float before=stack.pop();
+            if(stack.isEmpty()) cmobs$healingBefore.remove();
+            if(before>=0 && cir.getReturnValue() && caster instanceof net.minecraft.server.network.ServerPlayerEntity player
+                && target instanceof LivingEntity living)
+                com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onEffectiveSpellHeal(player,living,spellInfo,living.getHealth()-before);
+        }
         SpellComboHandler.recordImpact(world, caster, target, source, spellInfo, areaImpact, cir.getReturnValue());
         SpellComboHandler.endSpellImpact();
     }
