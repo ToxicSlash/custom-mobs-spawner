@@ -401,7 +401,6 @@ public final class PostureServerProbe implements ModInitializer {
                     }
                 }
                 case "realrelease" -> {
-                    // Invoke Spell Engine's actual release entry point, not CMobs dispatch.
                     Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");
                     Class<?> actionClass = Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
                     Object release = java.util.Arrays.stream(actionClass.getEnumConstants())
@@ -409,21 +408,47 @@ public final class PostureServerProbe implements ModInitializer {
                     Identifier id = new Identifier("cmobs", "sword_finisher");
                     Method cast = helper.getMethod("performSpell", net.minecraft.world.World.class, PlayerEntity.class,
                             Identifier.class, List.class, actionClass, float.class);
-                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs", "flow"));
-                    if (flow == null) throw new IllegalStateException("Flow status missing");
+                    Class<?> combo = Class.forName(PREFIX + "combat.ComboHandler");
+                    Method can = registry.getMethod("canAttemptSpellCast", ServerPlayerEntity.class, Identifier.class);
+                    Method reset = combo.getMethod("reset",ServerPlayerEntity.class);
+                    Method count = combo.getMethod("getCombo",ServerPlayerEntity.class);
+                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs","flow"));
+                    ItemStack sword = player.getMainHandStack();
+                    if (!sword.isOf(Items.IRON_SWORD)) throw new IllegalStateException("Expected held iron sword");
+                    var sockets = new net.minecraft.nbt.NbtList();
+                    sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t3_diamond"))).writeNbt(new NbtCompound()));
+                    sword.getOrCreateNbt().putInt("GemSlots",1);
+                    sword.getOrCreateNbt().put("Gems",sockets);
                     player.removeStatusEffect(flow);
-                    player.removeStatusEffect(StatusEffects.LUCK);
-                    if ((boolean)registry.getMethod("canAttemptSpellCast", ServerPlayerEntity.class, Identifier.class)
-                            .invoke(null, player, id))
-                        throw new IllegalStateException("Finisher accepted without Flow");
-                    player.addStatusEffect(new StatusEffectInstance(flow, 1200, 4));
-                    if (!(boolean)registry.getMethod("canAttemptSpellCast", ServerPlayerEntity.class, Identifier.class)
-                            .invoke(null, player, id))
-                        throw new IllegalStateException("Finisher rejected with Flow V");
-                    cast.invoke(null, player.getWorld(), player, id, List.of(player), release, 1.0F);
-                    if (!player.hasStatusEffect(StatusEffects.LUCK))
-                        throw new IllegalStateException("Real Spell Engine release did not trigger tagged skill");
+                    player.removeStatusEffect(StatusEffects.ABSORPTION);
+                    reset.invoke(null,player);
+                    if ((boolean)can.invoke(null,player,id)) throw new IllegalStateException("Finisher accepted without Flow/combo");
+                    player.addStatusEffect(new StatusEffectInstance(flow,1200,4));
+                    if ((boolean)can.invoke(null,player,id)) throw new IllegalStateException("Finisher accepted without combo");
+                    combo.getMethod("increment",ServerPlayerEntity.class,int.class).invoke(null,player,8);
+                    if (!(boolean)can.invoke(null,player,id)) throw new IllegalStateException("Finisher rejected with Flow V and combo 8");
+                    cast.invoke(null,player.getWorld(),player,id,List.of(player),release,1.0F);
+                    if ((int)count.invoke(null,player) != 0 || player.hasStatusEffect(flow))
+                        throw new IllegalStateException("Production finisher did not consume combo and Flow");
                     System.out.println("CMOBS_SPELL_ENGINE_RELEASE_API_OK");
+                }
+                case "finisherreleasecheck" -> {
+                    if (!player.hasStatusEffect(StatusEffects.ABSORPTION) || player.getAbsorptionAmount() <= 0)
+                        throw new IllegalStateException("Delayed Diamond Bulwark did not release");
+                    Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");
+                    if ((int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player) != 0)
+                        throw new IllegalStateException("Finisher regenerated combo");
+                    combo.getMethod("increment",ServerPlayerEntity.class,int.class).invoke(null,player,8);
+                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs","flow"));
+                    player.addStatusEffect(new StatusEffectInstance(flow,200,4));
+                    if ((boolean)registry.getMethod("canAttemptSpellCast",ServerPlayerEntity.class,Identifier.class)
+                            .invoke(null,player,new Identifier("cmobs","sword_finisher")))
+                        throw new IllegalStateException("Shared cooldown not enforced");
+                    player.removeStatusEffect(flow);
+                    player.removeStatusEffect(StatusEffects.ABSORPTION);
+                    combo.getMethod("reset",ServerPlayerEntity.class).invoke(null,player);
+                    player.setStackInHand(Hand.MAIN_HAND,new ItemStack(Items.IRON_SWORD));
+                    System.out.println("CMOBS_GEM_FINISHER_RELEASE_OK");
                 }
                 case "combatreset" -> {
                     // Isolate the real combat cases from the intentionally long display fixture.

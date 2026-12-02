@@ -322,6 +322,7 @@ public final class CustomSkillRegistry {
         attachPlayerSkills(entity);
 
         LivingEntity livingTarget = target instanceof LivingEntity living && isValidSkillTarget(living) && living != entity ? living : null;
+        if (entity instanceof ServerPlayerEntity player && livingTarget != null) WeaponFinishers.onDirectHit(player,livingTarget);
         for (CustomSkillDefinition skill : skillsFor(SkillTrigger.WHEN_ATTACKS)) {
             if (!entity.getCommandTags().contains(tagFor(skill.id()))) {
                 continue;
@@ -337,6 +338,7 @@ public final class CustomSkillRegistry {
         }
         attachPlayerSkills(player);
 
+        WeaponFinishers.onDirectHit(player,target);
         for (CustomSkillDefinition skill : skillsFor(SkillTrigger.ON_RANGED_HIT)) {
             if (!player.getCommandTags().contains(tagFor(skill.id()))) {
                 continue;
@@ -352,6 +354,7 @@ public final class CustomSkillRegistry {
         }
         attachPlayerSkills(player);
 
+        WeaponFinishers.onDirectHit(player,target);
         boolean previous = SPELL_HIT_PROC_CONTEXT.get();
         SpellInfo previousSpellInfo = SPELL_HIT_PROC_SPELL.get();
         SPELL_HIT_PROC_CONTEXT.set(true);
@@ -435,6 +438,10 @@ public final class CustomSkillRegistry {
                 WeaponFinishers.Snapshot snapshot = WeaponFinishers.capture(player, spellId);
                 if (withoutComboFeedback(() -> runSkill(world, player, skill, null, 0.0F, target))) {
                     WeaponFinishers.started(player, snapshot);
+                    // Immediate datapack overrides do not have a pending telegraph.
+                    if (!SCHEDULER.hasPending(new PendingSkillKey(player.getUuid(),skill.id()))) {
+                        withoutComboFeedback(() -> { WeaponFinishers.release(player,spellId); return true; });
+                    }
                     break;
                 }
             } else {

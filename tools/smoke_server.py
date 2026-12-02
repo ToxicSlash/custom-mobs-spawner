@@ -1,5 +1,6 @@
 """Production Fabric server smoke test; no original world or config is touched."""
 import io
+import hashlib
 import csv
 import math
 import statistics
@@ -41,15 +42,46 @@ def provided(path):
     with zipfile.ZipFile(path) as z:
         return walk(z)
 
+def pinned_modernfix():
+    # Shared ADADV supported runtime baseline. Keep it separate from the built mod.
+    version_id = "rPmgLeZC"
+    cache = Path(os.environ["RUNNER_TEMP"]) / "cmobs-runtime" / version_id
+    cache.mkdir(parents=True, exist_ok=True)
+    manifest = cache / "release.json"
+    if manifest.is_file():
+        version = json.loads(manifest.read_text(encoding="utf-8"))
+    else:
+        request = urllib.request.Request("https://api.modrinth.com/v2/version/" + version_id,
+                                         headers={"User-Agent": "ToxicSlash/custom-mobs-spawner CI"})
+        with urllib.request.urlopen(request, timeout=25) as response:
+            version = json.load(response)
+        manifest.write_text(json.dumps(version), encoding="utf-8")
+    if version.get("id") != version_id or version.get("project_id") != "nmDcB62a" or "fabric" not in version.get("loaders", []) or "1.20.1" not in version.get("game_versions", []):
+        raise RuntimeError("Incorrect pinned ModernFix metadata")
+    file = next(f for f in version["files"] if f.get("primary"))
+    target = cache / Path(file["filename"]).name
+    expected = file["hashes"]["sha512"]
+    if not target.is_file() or hashlib.sha512(target.read_bytes()).hexdigest() != expected:
+        with urllib.request.urlopen(file["url"], timeout=90) as response:
+            data = response.read()
+        if hashlib.sha512(data).hexdigest() != expected:
+            raise RuntimeError("ModernFix upstream hash mismatch")
+        target.write_bytes(data)
+    if metadata(target).get("id") != "modernfix":
+        raise RuntimeError("Incorrect ModernFix mod id")
+    print("CMOBS_MODERNFIX_BASELINE",target.name,sha(target),flush=True)
+    return target
+
 def resolve(extra=(), client=False):
     built = choose([p for p in (ROOT / "build/libs").glob("*.jar")
                     if not p.name.endswith(("-sources.jar", "-dev.jar")) and metadata(p).get("id") == "cmobs"], "built cmobs")
     candidates = [(p, metadata(p)) for p in discover()]
     candidates = [(p, m) for p, m in candidates if m and (client or m.get("environment") != "client")
                   and m.get("id") not in {"cmobs", "automodpack", "smitherz"}]
-    chosen = [built]
-    ids = provided(built) | {"minecraft", "java", "fabricloader"}
-    required = set(metadata(built).get("depends", {})) | {"botania", "trinkets", "rpgmana"} | set(extra)
+    modernfix = pinned_modernfix()
+    chosen = [built, modernfix]
+    ids = provided(built) | provided(modernfix) | {"minecraft", "java", "fabricloader"}
+    required = set(metadata(built).get("depends", {})) | set(metadata(modernfix).get("depends", {})) | {"botania", "trinkets", "rpgmana"} | set(extra)
     while required - ids:
         mid = sorted(required - ids)[0]
         choices = [p for p, m in candidates if mid == m.get("id") or mid in m.get("provides", [])]

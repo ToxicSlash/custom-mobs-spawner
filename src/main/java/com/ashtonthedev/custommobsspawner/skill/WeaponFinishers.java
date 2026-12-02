@@ -3,6 +3,10 @@ package com.ashtonthedev.custommobsspawner.skill;
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
+import com.ashtonthedev.custommobsspawner.effect.ModStatusEffects;
+import com.ashtonthedev.custommobsspawner.compat.AmethystRpgManaCompat;
+import net.minecraft.registry.Registries;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -31,6 +35,8 @@ final class WeaponFinishers {
     static final int COOLDOWN_TICKS = 240;
     private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Snapshot> PENDING = new HashMap<>();
+    private static final Map<UUID, Bloom> BLOOMS = new HashMap<>();
+    private record Bloom(RegistryKey<World> dimension, long expires, double healing, java.util.Set<UUID> targets, long nextHeal) {}
     record Aspect(String family, int tier, int copies) {
         double resonance() { return GemInfusion.resonance(copies); }
     }
@@ -81,12 +87,17 @@ final class WeaponFinishers {
                 && state.held() == player.getMainHandStack();
     }
 
-    static void cancel(UUID player) { PENDING.remove(player); }
-    static void clearPending() { PENDING.clear(); }
+    static void cancel(UUID player) { PENDING.remove(player); BLOOMS.remove(player); }
+    static void clearPending() { PENDING.clear(); BLOOMS.clear(); }
 
     static void tick(MinecraftServer server) {
         if (server.getTicks() % 20 != 0) return;
         COOLDOWNS.entrySet().removeIf(e -> e.getValue() <= server.getTicks());
+        BLOOMS.entrySet().removeIf(e -> {
+            var player = server.getPlayerManager().getPlayer(e.getKey());
+            return player == null || !player.isAlive() || e.getValue().expires() <= server.getTicks()
+                || !e.getValue().dimension().equals(player.getWorld().getRegistryKey());
+        });
         PENDING.entrySet().removeIf(e -> {
             var player = server.getPlayerManager().getPlayer(e.getKey());
             return player == null || !valid(player,e.getValue().spell());
@@ -101,6 +112,9 @@ final class WeaponFinishers {
             switch (aspect.family()) {
                 case "ruby" -> warCry(player,snapshot.combo(),aspect.resonance());
                 case "diamond" -> bulwark(player,snapshot.combo(),aspect.resonance());
+                case "sapphire" -> arcaneSurge(player,snapshot.combo(),aspect.resonance());
+                case "emerald" -> bloom(player,snapshot.combo(),aspect.resonance());
+                case "tanzanite" -> glacialShatter(player,snapshot.combo(),aspect.resonance());
                 default -> { /* Remaining families are added independently. */ }
             }
         }
@@ -135,5 +149,67 @@ final class WeaponFinishers {
         int level = Math.min(2, Math.max(0, (int)((Math.min(15, Math.max(0,combo))*resonance)/10)));
         player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION,ticks,level));
         player.getServerWorld().spawnParticles(ParticleTypes.ENCHANT,player.getX(),player.getY()+1,player.getZ(),20,.6,.7,.6,.1);
+    }
+
+    private static List<MobEntity> enemies(ServerPlayerEntity player, double radius) {
+        var list = player.getServerWorld().getEntitiesByClass(MobEntity.class, player.getBoundingBox().expand(radius),
+            mob -> mob.isAlive() && (mob instanceof HostileEntity || mob.getTarget() == player)
+                && !player.isTeammate(mob) && mob.squaredDistanceTo(player) <= radius*radius);
+        list.sort(java.util.Comparator.comparingDouble(player::squaredDistanceTo));
+        return list.subList(0,Math.min(12,list.size()));
+    }
+
+    private static void arcaneSurge(ServerPlayerEntity player, int combo, double resonance) {
+        int ticks = duration(combo,resonance);
+        if (FabricLoader.getInstance().isModLoaded("rpgmana")) {
+            AmethystRpgManaCompat.restoreMana(player,(int)Math.round((10 + Math.min(15,Math.max(0,combo))*2)*resonance));
+        }
+        // Use the existing Mana Ward effect and its optional attribute providers.
+        // Actual immediate refill of the external ward resource needs provider verification.
+        player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.MANA_WARD,ticks,
+            Math.min(2,Math.max(0,combo)/5)));
+        player.getServerWorld().spawnParticles(ParticleTypes.ENCHANT,player.getX(),player.getY()+1,player.getZ(),18,.6,.7,.6,.08);
+    }
+
+    private static void bloom(ServerPlayerEntity player, int combo, double resonance) {
+        int ticks = duration(combo,resonance);
+        var targets = new java.util.HashSet<UUID>();
+        for (MobEntity mob : enemies(player,4 + Math.min(15,Math.max(0,combo))*.1)) {
+            // Bounded strong slow instead of forcing boss navigation or teleporting entities.
+            mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,Math.min(80,ticks),2),player);
+            targets.add(mob.getUuid());
+        }
+        if (!targets.isEmpty()) BLOOMS.put(player.getUuid(),new Bloom(player.getWorld().getRegistryKey(),
+            (long)player.getServer().getTicks()+Math.min(80,ticks),Math.min(6,(1+Math.max(0,combo)*.15)*resonance),java.util.Set.copyOf(targets),0));
+        player.getServerWorld().spawnParticles(ParticleTypes.HAPPY_VILLAGER,player.getX(),player.getY()+1,player.getZ(),18,.8,.5,.8,.04);
+    }
+
+    /** Only actual ordinary attack/impact callbacks enter here; one heal per ten ticks. */
+    static void onDirectHit(ServerPlayerEntity player, LivingEntity target) {
+        if (BLOOMS.isEmpty()) return;
+        Bloom bloom = BLOOMS.get(player.getUuid());
+        long now = player.getServer().getTicks();
+        if (bloom == null || now >= bloom.expires() || now < bloom.nextHeal()
+                || !bloom.dimension().equals(player.getWorld().getRegistryKey())
+                || !bloom.targets().contains(target.getUuid()) || player.getHealth() >= player.getMaxHealth()) return;
+        player.heal((float)bloom.healing());
+        BLOOMS.put(player.getUuid(),new Bloom(bloom.dimension(),bloom.expires(),bloom.healing(),bloom.targets(),now+10));
+    }
+
+    private static void glacialShatter(ServerPlayerEntity player,int combo,double resonance) {
+        int ticks = duration(combo,resonance);
+        var frozen = Registries.STATUS_EFFECT.getOrEmpty(new Identifier("more_rpg_classes","frozen_solid")).orElse(null);
+        for (MobEntity mob : enemies(player,4+Math.min(15,Math.max(0,combo))*.1)) {
+            var chill = mob.getStatusEffect(ModStatusEffects.SOULCHILL);
+            boolean isFrozen = frozen != null && mob.hasStatusEffect(frozen);
+            if (chill == null && !isFrozen) continue;
+            int stacks = chill == null ? 1 : chill.getAmplifier()+1;
+            mob.removeStatusEffect(ModStatusEffects.SOULCHILL);
+            if (isFrozen) mob.removeStatusEffect(frozen);
+            float damage = (float)Math.min(30,(3+stacks*2+Math.min(15,Math.max(0,combo))*.5)*resonance);
+            mob.damage(player.getDamageSources().playerAttack(player),damage);
+            if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.VULNERABLE,Math.min(80,ticks),0),player);
+            player.getServerWorld().spawnParticles(ParticleTypes.SNOWFLAKE,mob.getX(),mob.getY()+.8,mob.getZ(),8,.4,.4,.4,.06);
+        }
     }
 }

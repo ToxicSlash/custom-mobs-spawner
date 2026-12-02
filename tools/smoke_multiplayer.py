@@ -82,9 +82,6 @@ def main():
             if name == "cast":
                 definition["spell"] = "cmobs_ci_mp:spell_test"
             fixture("skills", name, definition)
-        fixture("skills", "finisher_release", {"trigger": "when_spell_cast", "chance": 1,
-                "spell": "cmobs:sword_finisher", "actions": [
-                    {"type": "effect", "id": "minecraft:luck", "target": "self", "duration": 200}]})
         fixture("custom_mobs", "skill_target", {"entity": "minecraft:sheep",
                 "tags": ["cmobs_ci_skill_target"], "health": 100,
                 "attributes": [{"id": "minecraft:generic.max_health", "base": 100}],
@@ -366,10 +363,11 @@ def main():
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("mana: " + str(exc))
             try:
-                cmd("tag CMobsA add custom_skill_cmobs_ci_mp_finisher_release")
-                wait_log(r"Added tag")
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] realrelease")
                 wait_log(r"CMOBS_SPELL_ENGINE_RELEASE_API_OK", 30)
+                time.sleep(1.5)
+                cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] finisherreleasecheck")
+                wait_log(r"CMOBS_GEM_FINISHER_RELEASE_OK", 30)
                 print("CMOBS_SKILL_REAL_SPELL_ENGINE_RELEASE_OK")
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("Spell Engine release: " + str(exc))
