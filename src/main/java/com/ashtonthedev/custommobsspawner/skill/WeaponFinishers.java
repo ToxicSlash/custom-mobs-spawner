@@ -5,6 +5,7 @@ import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.effect.ModStatusEffects;
 import com.ashtonthedev.custommobsspawner.compat.AmethystRpgManaCompat;
+import com.ashtonthedev.custommobsspawner.compat.CombatAllies;
 import net.minecraft.registry.Registries;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.entity.LivingEntity;
@@ -187,7 +188,7 @@ public final class WeaponFinishers {
         var list = player.getServerWorld().getEntitiesByClass(MobEntity.class,
             new Box(center.add(-radius,-radius,-radius),center.add(radius,radius,radius)),
             mob -> mob.isAlive() && (mob instanceof HostileEntity || mob.getTarget() == player)
-                && !player.isTeammate(mob) && mob.getPos().squaredDistanceTo(center) <= radius*radius);
+                && !CombatAllies.allied(player,mob) && mob.getPos().squaredDistanceTo(center) <= radius*radius);
         list.sort(java.util.Comparator.comparingDouble(mob -> mob.getPos().squaredDistanceTo(center)));
         return list.subList(0,Math.min(max,list.size()));
     }
@@ -225,9 +226,33 @@ public final class WeaponFinishers {
         long now = player.getServer().getTicks();
         if (bloom == null || now >= bloom.expires() || now < bloom.nextHeal()
                 || !bloom.dimension().equals(player.getWorld().getRegistryKey())
-                || !bloom.targets().contains(target.getUuid()) || player.getHealth() >= player.getMaxHealth()) return;
-        player.heal((float)bloom.healing());
+                || !bloom.targets().contains(target.getUuid()) || CombatAllies.allied(player,target)) return;
+        // Reserve the cooldown before healing: callbacks cannot re-enter the same proc.
         BLOOMS.put(player.getUuid(),new Bloom(bloom.dimension(),bloom.expires(),bloom.healing(),bloom.targets(),now+10));
+        healBloomAllies(player,(float)bloom.healing());
+    }
+
+    /** Heal self plus up to three injured allied players, with a shared bounded
+     * ally budget. Recheck team membership on each heal, not at cast time. */
+    public static void healBloomAllies(ServerPlayerEntity player,float amount) {
+        if (!Float.isFinite(amount) || amount<=0 || !player.isAlive()) return;
+        if (player.getHealth()<player.getMaxHealth()) player.heal(amount);
+        var allies = player.getServerWorld().getEntitiesByClass(ServerPlayerEntity.class,
+            player.getBoundingBox().expand(8),other -> other != player && other.isAlive()
+                && other.squaredDistanceTo(player)<=64 && other.getHealth()<other.getMaxHealth()
+                && CombatAllies.allied(player,other));
+        allies.sort(java.util.Comparator.comparingDouble(other -> other.getHealth()/other.getMaxHealth()));
+        int remaining = Math.min(3,allies.size());
+        float budget = amount;
+        for (int n=0;n<Math.min(3,allies.size());n++) {
+            var ally = allies.get(n);
+            float share = Math.min(ally.getMaxHealth()-ally.getHealth(),budget/remaining--);
+            if (share<=0) continue;
+            ally.heal(share);
+            budget -= share;
+            ally.getServerWorld().spawnParticles(ParticleTypes.HAPPY_VILLAGER,
+                ally.getX(),ally.getY()+.8,ally.getZ(),3,.25,.3,.25,.02);
+        }
     }
 
     private static void glacialShatter(ServerPlayerEntity player,int combo,double resonance) {
@@ -332,7 +357,7 @@ public final class WeaponFinishers {
         Mark mark = MARKS.get(owner.getUuid());
         if (mark == null || !owner.isAlive() || owner.getServer().getTicks() >= mark.expires()
             || !mark.dimension().equals(target.getWorld().getRegistryKey()) || !mark.dimension().equals(owner.getWorld().getRegistryKey())
-            || !target.getUuid().equals(mark.target()) || owner.isTeammate(target)) return null;
+            || !target.getUuid().equals(mark.target()) || CombatAllies.allied(owner,target)) return null;
         return mark;
     }
 

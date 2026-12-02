@@ -513,7 +513,7 @@ public final class ModStatusEffects {
             combustionSpellPower(owner,spell,amplifier),SpellHelper.impactTargetingMode(spell));
         double radius = Math.min(6,spell.range > 0 ? spell.range : COMBUSTION_FALLBACK_RADIUS);
         var targets = world.getEntitiesByClass(LivingEntity.class,origin.getBoundingBox().expand(radius),
-            target -> target.isAlive() && target != owner && !owner.isTeammate(target)
+            target -> target.isAlive() && target != owner && !com.ashtonthedev.custommobsspawner.compat.CombatAllies.allied(owner,target)
                 && target.squaredDistanceTo(origin)<=radius*radius
                 && (target == origin || (target instanceof MobEntity mob && (mob instanceof HostileEntity || mob.getTarget()==owner))));
         targets.sort(java.util.Comparator.comparingDouble(origin::squaredDistanceTo));

@@ -400,6 +400,24 @@ public final class PostureServerProbe implements ModInitializer {
                         breakChance.setFloat(cfg, oldChance);
                     }
                 }
+                case "bloomteam" -> {
+                    if (!(living instanceof ServerPlayerEntity ally)) throw new IllegalStateException("Expected second player");
+                    if (player.squaredDistanceTo(ally)>64) throw new IllegalStateException("Players too far for Bloom probe");
+                    Class<?> finishers = Class.forName(PREFIX+"skill.WeaponFinishers");
+                    Method heal = finishers.getMethod("healBloomAllies",ServerPlayerEntity.class,float.class);
+                    player.setHealth(player.getMaxHealth());
+                    float original = ally.getHealth();
+                    try {
+                        ally.setHealth(Math.max(1,ally.getMaxHealth()-8));
+                        float before = ally.getHealth();
+                        Class<?> relation = Class.forName(PREFIX+"compat.CombatAllies");
+                        boolean allied = (boolean)relation.getMethod("allied",LivingEntity.class,LivingEntity.class).invoke(null,player,ally);
+                        heal.invoke(null,player,4f);
+                        if (allied ? ally.getHealth()<=before : ally.getHealth()!=before)
+                            throw new IllegalStateException("Bloom team policy mismatch");
+                        System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
+                    } finally { ally.setHealth(original); }
+                }
                 case "realrelease" -> {
                     Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");
                     Class<?> actionClass = Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
