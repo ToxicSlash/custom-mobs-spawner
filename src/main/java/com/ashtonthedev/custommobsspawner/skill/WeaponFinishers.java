@@ -2,6 +2,7 @@ package com.ashtonthedev.custommobsspawner.skill;
 
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
+import com.ashtonthedev.custommobsspawner.combat.ModEntityTypeTags;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.effect.ModStatusEffects;
 import com.ashtonthedev.custommobsspawner.compat.AmethystRpgManaCompat;
@@ -51,6 +52,7 @@ public final class WeaponFinishers {
     private static final Map<PulseKey, Pulse> PULSES = new HashMap<>();
     private static final Identifier LIGHTNING = new Identifier("cmobs","static_beam");
     private static final Identifier FLAME = new Identifier("cmobs","gem_flame_wave");
+    private static final Identifier FROST = new Identifier("cmobs","gem_glacial_shatter");
     private record Mark(RegistryKey<World> dimension, UUID target, long expires, float bonus, float penetration) {}
     private record PulseKey(UUID owner, String family) {}
     private record Pulse(RegistryKey<World> dimension, Vec3d center, long expires, long next,
@@ -106,6 +108,7 @@ public final class WeaponFinishers {
                 && state.held() == player.getMainHandStack();
     }
 
+    static void cancelPending(UUID player) { PENDING.remove(player); }
     static void cancel(UUID player) {
         PENDING.remove(player);
         BLOOMS.remove(player);
@@ -137,7 +140,7 @@ public final class WeaponFinishers {
     }
 
     static void release(ServerPlayerEntity player, Identifier spell) {
-        if (!valid(player,spell)) { cancel(player.getUuid()); return; }
+        if (!valid(player,spell)) { cancelPending(player.getUuid()); return; }
         Snapshot snapshot = PENDING.remove(player.getUuid());
         if (snapshot.aspects().isEmpty()) return;
         for (Aspect aspect : snapshot.aspects()) {
@@ -146,11 +149,14 @@ public final class WeaponFinishers {
                 case "diamond" -> bulwark(player,snapshot.combo(),aspect.resonance());
                 case "sapphire" -> arcaneSurge(player,snapshot.combo(),aspect.resonance());
                 case "emerald" -> bloom(player,snapshot.combo(),aspect.resonance());
-                case "tanzanite" -> glacialShatter(player,snapshot.combo(),aspect.resonance());
-                case "citrine" -> overload(player,snapshot.combo(),aspect.resonance());
+                case "tanzanite" -> glacialShatter(player,snapshot.combo(),aspect.resonance(),aspect.tier()>=5);
+                case "citrine" -> overload(player,snapshot.combo(),aspect.resonance(),aspect.tier()>=5);
                 case "jade" -> deadeye(player,snapshot.combo(),aspect.resonance());
                 case "amethyst" -> afterimage(player,snapshot.combo(),aspect.resonance());
-                case "topaz" -> flameWave(player,snapshot.combo(),aspect.resonance());
+                case "topaz" -> {
+                    flameWave(player,snapshot.combo(),aspect.resonance());
+                    if (aspect.tier()>=5) magmaEruption(player,snapshot.combo(),aspect.resonance());
+                }
                 default -> { }
             }
         }
@@ -167,8 +173,10 @@ public final class WeaponFinishers {
         double radius = 4 + Math.min(15, Math.max(0,combo))*.10;
         for (MobEntity enemy : enemies(player,radius)) {
             enemy.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS,ticks,0),player);
-            MobPostureHandler.applySkillPostureDamage(enemy,(15 + Math.min(15,Math.max(0,combo))*2)*resonance,true);
+            enemy.addStatusEffect(new StatusEffectInstance(ModStatusEffects.WAR_CRY,ticks,Math.min(2,(int)Math.floor((resonance-1)*2))),player);
+            MobPostureHandler.applySkillPostureDamage(enemy,(15 + Math.min(15,Math.max(0,combo))*2)*resonance,false);
         }
+        player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.RUBY_SURGE,ticks,Math.min(2,Math.max(0,combo)/6)));
         world.spawnParticles(ParticleTypes.ANGRY_VILLAGER,player.getX(),player.getY()+1,player.getZ(),12,.8,.5,.8,.02);
     }
 
@@ -177,6 +185,7 @@ public final class WeaponFinishers {
         PlayerParryHandler.restoreSkillPosture(player,(25 + Math.min(15, Math.max(0,combo))*3)*resonance);
         int level = Math.min(2, Math.max(0, (int)((Math.min(15, Math.max(0,combo))*resonance)/10)));
         player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION,ticks,level));
+        player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.BULWARK,ticks,level));
         player.getServerWorld().spawnParticles(ParticleTypes.ENCHANT,player.getX(),player.getY()+1,player.getZ(),20,.6,.7,.6,.1);
     }
 
@@ -210,8 +219,13 @@ public final class WeaponFinishers {
         int ticks = duration(combo,resonance);
         var targets = new java.util.HashSet<UUID>();
         for (MobEntity mob : enemies(player,4 + Math.min(15,Math.max(0,combo))*.1)) {
-            // Bounded strong slow instead of forcing boss navigation or teleporting entities.
-            mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,Math.min(80,ticks),2),player);
+            if (!mob.getType().isIn(ModEntityTypeTags.NO_STUN)) {
+                mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.ENTANGLED,Math.min(60,ticks),0),player);
+                mob.getNavigation().stop();
+            } else {
+                // Control-immune bosses remain eligible for the healing mark but are not rooted.
+                mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,Math.min(40,ticks),0),player);
+            }
             targets.add(mob.getUuid());
         }
         if (!targets.isEmpty()) BLOOMS.put(player.getUuid(),new Bloom(player.getWorld().getRegistryKey(),
@@ -255,29 +269,58 @@ public final class WeaponFinishers {
         }
     }
 
-    private static void glacialShatter(ServerPlayerEntity player,int combo,double resonance) {
+    private static void glacialShatter(ServerPlayerEntity player,int combo,double resonance,boolean evolved) {
         int ticks = duration(combo,resonance);
         var frozen = Registries.STATUS_EFFECT.getOrEmpty(new Identifier("more_rpg_classes","frozen_solid")).orElse(null);
-        for (MobEntity mob : enemies(player,4+Math.min(15,Math.max(0,combo))*.1)) {
+        var candidates = enemies(player,4+Math.min(15,Math.max(0,combo))*.1);
+        var shattered = new ArrayList<MobEntity>();
+        for (MobEntity mob : candidates) {
             var chill = mob.getStatusEffect(ModStatusEffects.SOULCHILL);
             boolean isFrozen = frozen != null && mob.hasStatusEffect(frozen);
             if (chill == null && !isFrozen) continue;
             int stacks = chill == null ? 1 : chill.getAmplifier()+1;
             mob.removeStatusEffect(ModStatusEffects.SOULCHILL);
             if (isFrozen) mob.removeStatusEffect(frozen);
-            float damage = (float)Math.min(30,(3+stacks*2+Math.min(15,Math.max(0,combo))*.5)*resonance);
-            mob.damage(player.getDamageSources().playerAttack(player),damage);
-            if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.VULNERABLE,Math.min(80,ticks),0),player);
+            boolean immune = mob.getType().isIn(ModEntityTypeTags.NO_STUN);
+            spellImpact(player,mob,FROST,Math.min(3,(.65+stacks*.2+Math.min(15,Math.max(0,combo))*.045)*resonance));
+            if (mob.isAlive()) {
+                mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.VULNERABLE,Math.min(80,ticks),0),player);
+                if (isFrozen && !immune) {
+                    CustomSkillRegistry.cancelFor(mob);
+                    CustomSkillRegistry.applyGlobalCooldown(mob,20);
+                    mob.getNavigation().stop();
+                }
+            }
+            shattered.add(mob);
             player.getServerWorld().spawnParticles(ParticleTypes.SNOWFLAKE,mob.getX(),mob.getY()+.8,mob.getZ(),8,.4,.4,.4,.06);
+        }
+        if (!evolved || shattered.isEmpty()) return;
+        // Avalanche propagates once to nearby survivors, never recursively re-shattering in the same cast.
+        for (MobEntity target : candidates) {
+            if (!target.isAlive() || shattered.contains(target)) continue;
+            if (shattered.stream().noneMatch(source -> source.squaredDistanceTo(target)<=16)) continue;
+            target.addStatusEffect(new StatusEffectInstance(ModStatusEffects.SOULCHILL,Math.min(100,ticks),2),player);
+            if (frozen != null && !target.getType().isIn(ModEntityTypeTags.NO_STUN))
+                target.addStatusEffect(new StatusEffectInstance(frozen,30,0),player);
+            else target.addStatusEffect(new StatusEffectInstance(ModStatusEffects.VULNERABLE,Math.min(60,ticks),0),player);
         }
     }
 
-    private static void overload(ServerPlayerEntity player,int combo,double resonance) {
+    private static void overload(ServerPlayerEntity player,int combo,double resonance,boolean evolved) {
         int steps = Math.min(15,Math.max(0,combo));
         long now = player.getServer().getTicks();
         PULSES.put(new PulseKey(player.getUuid(),"citrine"),new Pulse(player.getWorld().getRegistryKey(),null,
-            now+duration(combo,resonance),now,20,4+steps*.1,Math.min(1.6,.65+steps*.035),
-            Math.min(5,1+(int)Math.floor((1+steps/6.0)*resonance))));
+            now+duration(combo,resonance),now,evolved?Math.max(10,18-steps/3):20,
+            4+steps*.1+(evolved?1.5:0),Math.min(1.6,.65+steps*.035),
+            Math.min(evolved?8:5,1+(int)Math.floor((1+steps/6.0)*resonance)+(evolved?2:0))));
+    }
+
+    private static void magmaEruption(ServerPlayerEntity player,int combo,double resonance) {
+        int steps = Math.min(15,Math.max(0,combo));
+        long now = player.getServer().getTicks();
+        PULSES.put(new PulseKey(player.getUuid(),"topaz"),new Pulse(player.getWorld().getRegistryKey(),null,
+            now+duration(combo,resonance),now,20,Math.min(8,5+steps*.12),
+            Math.min(2,(.75+steps*.045)*resonance),Math.min(5,2+(int)Math.floor(steps/6.0*resonance))));
     }
 
     private static void afterimage(ServerPlayerEntity player,int combo,double resonance) {
@@ -321,6 +364,19 @@ public final class WeaponFinishers {
                         spellImpact(player,mob,LIGHTNING,pulse.strength());
                         if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,25,0),player);
                         from = to;
+                    }
+                } else if (entry.getKey().family().equals("topaz")) {
+                    boolean hit = false;
+                    for (MobEntity mob : targets) {
+                        if (!mob.isAlive()) continue;
+                        world.spawnParticles(ParticleTypes.LAVA,mob.getX(),mob.getY()+.8,mob.getZ(),5,.4,.5,.4,.04);
+                        hit |= spellImpact(player,mob,FLAME,pulse.strength());
+                        if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.COMBUSTION,40,2),player);
+                    }
+                    if (hit) {
+                        var kindle = player.getStatusEffect(ModStatusEffects.KINDLE);
+                        int amp = kindle == null ? 0 : Math.min(3,kindle.getAmplifier()+1);
+                        player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.KINDLE,80,amp));
                     }
                 } else {
                     world.spawnParticles(ParticleTypes.SWEEP_ATTACK,center.x,center.y+.9,center.z,4,pulse.radius()*.4,.15,pulse.radius()*.4,0);
@@ -392,12 +448,12 @@ public final class WeaponFinishers {
         }
     }
 
-    private static void spellImpact(ServerPlayerEntity player,MobEntity mob,Identifier id,double multiplier) {
+    private static boolean spellImpact(ServerPlayerEntity player,MobEntity mob,Identifier id,double multiplier) {
         var spell = SpellRegistry.getSpell(id);
-        if (spell == null) return;
+        if (spell == null) return false;
         var power = SpellPower.getSpellPower(spell.school,player);
         var scaled = new SpellPower.Result(power.school(),Math.max(1,power.baseValue())*multiplier,power.criticalChance(),power.criticalDamage());
         var context = new SpellHelper.ImpactContext(1,0,mob.getPos(),scaled,SpellHelper.impactTargetingMode(spell));
-        SpellHelper.performImpacts(player.getServerWorld(),player,mob,player,new SpellInfo(spell,id),context,false);
+        return SpellHelper.performImpacts(player.getServerWorld(),player,mob,player,new SpellInfo(spell,id),context,false);
     }
 }

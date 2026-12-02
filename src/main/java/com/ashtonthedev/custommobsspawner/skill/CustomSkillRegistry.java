@@ -702,7 +702,7 @@ public final class CustomSkillRegistry {
             ACTIVE_STANCES.remove(uuid);
         }
         SCHEDULER.cancel(uuid);
-        WeaponFinishers.cancel(uuid);
+        WeaponFinishers.cancelPending(uuid);
         COOLDOWNS.clearSpellRolls(uuid);
         MinecraftServer server = entity.getServer();
         SKILL_PROJECTILES.entrySet().removeIf(entry -> {
@@ -1664,7 +1664,7 @@ public final class CustomSkillRegistry {
                     ? Identifier.tryParse(skill.json().get("spell").getAsString()) : null;
             boolean finisher = finisherSpell != null && WeaponFinishers.isFinisher(finisherSpell);
             if (finisher && !WeaponFinishers.valid((ServerPlayerEntity)entity,finisherSpell)) {
-                WeaponFinishers.cancel(entity.getUuid());
+                WeaponFinishers.cancelPending(entity.getUuid());
                 return true;
             }
             int ageTicks = state.ageTicks() + 1;
@@ -1688,7 +1688,7 @@ public final class CustomSkillRegistry {
                         WeaponFinishers.release((ServerPlayerEntity)entity,finisherSpell);
                         return true;
                     });
-                    else WeaponFinishers.cancel(entity.getUuid());
+                    else WeaponFinishers.cancelPending(entity.getUuid());
                 } else body.get();
             } else if (!cooldownOnStart(skill)) {
                 applyCooldowns(entity, skill);

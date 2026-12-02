@@ -435,7 +435,7 @@ public final class PostureServerProbe implements ModInitializer {
                     if (!sword.isOf(Items.IRON_SWORD)) throw new IllegalStateException("Expected held iron sword");
                     var sockets = new net.minecraft.nbt.NbtList();
                     for (String family : List.of("diamond","sapphire","citrine","amethyst","ruby"))
-                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t3_"+family))).writeNbt(new NbtCompound()));
+                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz",(family.equals("citrine")?"t5_":"t3_")+family))).writeNbt(new NbtCompound()));
                     sword.getOrCreateNbt().putInt("GemSlots",5);
                     sword.getOrCreateNbt().put("Gems",sockets);
                     player.removeStatusEffect(flow);
@@ -454,6 +454,12 @@ public final class PostureServerProbe implements ModInitializer {
                 case "finisherreleasecheck" -> {
                     if (!player.hasStatusEffect(StatusEffects.ABSORPTION) || player.getAbsorptionAmount() <= 0)
                         throw new IllegalStateException("Delayed Diamond Bulwark did not release");
+                    StatusEffect bulwark = Registries.STATUS_EFFECT.get(new Identifier("cmobs","bulwark"));
+                    StatusEffect rubySurge = Registries.STATUS_EFFECT.get(new Identifier("cmobs","ruby_surge"));
+                    if (!player.hasStatusEffect(bulwark) || !player.hasStatusEffect(rubySurge))
+                        throw new IllegalStateException("Ruby/Diamond advanced effects missing");
+                    player.removeStatusEffect(bulwark);
+                    player.removeStatusEffect(rubySurge);
                     StatusEffect surge = Registries.STATUS_EFFECT.get(new Identifier("cmobs","arcane_surge"));
                     StatusEffect ward = Registries.STATUS_EFFECT.get(new Identifier("cmobs","mana_ward"));
                     if (!player.hasStatusEffect(surge) || !player.hasStatusEffect(ward))

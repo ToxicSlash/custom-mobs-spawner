@@ -142,4 +142,13 @@ public final class GemInfusion {
             default -> "";
         };
     }
+    public static String finisher(String family,int tier) {
+        if (tier>=5) return switch(family) {
+            case "citrine" -> "Thunderstorm";
+            case "tanzanite" -> "Avalanche";
+            case "topaz" -> "Magma Eruption";
+            default -> finisher(family);
+        };
+        return finisher(family);
+    }
 }

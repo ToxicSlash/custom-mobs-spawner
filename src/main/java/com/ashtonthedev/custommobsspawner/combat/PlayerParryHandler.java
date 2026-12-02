@@ -303,7 +303,7 @@ public final class PlayerParryHandler {
         double postureDamage = POSTURE_DAMAGE.getOrDefault(uuid, 0.0D);
         if (!isPostureInvulnerable(player) && !isWithinTakenPostureGrace(player, config)) {
             double blockedPostureDamage = Math.min(config.playerMaxTakenDamagePostureDamage, Math.max(0.0D,
-                    amount * config.playerTakenDamagePostureMultiplier * config.playerBlockedDamagePostureMultiplier));
+                    amount * config.playerTakenDamagePostureMultiplier * config.playerBlockedDamagePostureMultiplier * bulwarkBlockMultiplier(player)));
             double vulnerableBlockedPostureDamage = vulnerablePostureDamage(player, blockedPostureDamage);
             double previousPostureDamage = postureDamage;
             postureDamage = attacker instanceof PlayerEntity
@@ -314,7 +314,7 @@ public final class PlayerParryHandler {
             }
         }
         playBlockImpactSound(player, activeItem);
-        damageBlockedItem(player, amount);
+        damageBlockedItem(player, (float)(amount * bulwarkBlockMultiplier(player)));
         if (postureDamage >= postureHealth) {
             if (!isOnStaggerCooldown(player)) {
                 stagger(player);
@@ -711,6 +711,11 @@ public final class PlayerParryHandler {
             return 0.0D;
         }
         return Math.min(config.maxHealthPostureBonusCap, Math.max(0.0D, instance.getValue() * config.maxHealthPostureScale));
+    }
+
+    private static double bulwarkBlockMultiplier(PlayerEntity player) {
+        StatusEffectInstance effect = player.getStatusEffect(ModStatusEffects.BULWARK);
+        return effect == null ? 1 : 1-Math.min(.45,.15*(effect.getAmplifier()+1));
     }
 
     private static void damageBlockedItem(PlayerEntity player, float amount) {

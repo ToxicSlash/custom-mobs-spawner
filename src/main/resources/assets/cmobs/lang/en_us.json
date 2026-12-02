@@ -39,5 +39,10 @@
   "item.cmobs.greater_mana_potion": "Greater Mana Potion",
   "item.cmobs.greater_mana_potion.tooltip": "Restores %s mana",
   "item.cmobs.mana_capacitor": "Mana Capacitor",
-  "item.cmobs.mana_capacitor.tooltip": "%s/%s Mana stored"
+  "item.cmobs.mana_capacitor.tooltip": "%s/%s Mana stored",
+  "effect.cmobs.war_cry": "War Cry",
+  "effect.cmobs.ruby_surge": "War Cry: Surge",
+  "effect.cmobs.bulwark": "Bulwark",
+  "effect.cmobs.entangled": "Entangled",
+  "effect.cmobs.arcane_surge": "Arcane Surge"
 }

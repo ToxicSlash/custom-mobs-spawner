@@ -72,6 +72,7 @@ public class CustomMobsSpawner implements ModInitializer {
                 UUID uuid = newPlayer.getUuid();
                 PlayerParryHandler.clearAfterDeath(uuid);
                 CustomSkillRegistry.cancelFor(oldPlayer);
+                com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.disconnected(uuid);
                 ComboHandler.clearPlayer(uuid);
                 SpellComboHandler.clearPlayer(uuid);
             } else {

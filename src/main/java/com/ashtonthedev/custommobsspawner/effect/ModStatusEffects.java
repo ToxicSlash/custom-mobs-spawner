@@ -88,6 +88,13 @@ public final class ModStatusEffects {
             CustomMobsSpawner.id("weapon_combo_status_effects")
     );
     public static final StatusEffect VULNERABLE = new VulnerableStatusEffect();
+    public static final StatusEffect WAR_CRY = new StatusEffect(StatusEffectCategory.HARMFUL,0xB44738) {}
+        .addAttributeModifier(ModAttributes.POSTURE_DAMAGE_RESISTANCE,"a16ee3e0-3d34-4f41-a5bc-165b214d57bf",-.10D,EntityAttributeModifier.Operation.ADDITION);
+    public static final StatusEffect RUBY_SURGE = new StatusEffect(StatusEffectCategory.BENEFICIAL,0xDA5140) {}
+        .addAttributeModifier(ModAttributes.POSTURE_DAMAGE_MULTIPLIER,"a4ff969c-5d76-457d-a449-8c2246174820",.12D,EntityAttributeModifier.Operation.MULTIPLY_TOTAL);
+    public static final StatusEffect BULWARK = new StatusEffect(StatusEffectCategory.BENEFICIAL,0xB0E0F0) {};
+    public static final StatusEffect ENTANGLED = new StatusEffect(StatusEffectCategory.HARMFUL,0x549E47) {}
+        .addAttributeModifier(EntityAttributes.GENERIC_MOVEMENT_SPEED,"694e7489-5156-4ff4-916f-c72ca3ac9c35",-1D,EntityAttributeModifier.Operation.MULTIPLY_TOTAL);
     public static final StatusEffect TURNING_SLOW = new TurningSlowStatusEffect();
     public static final StatusEffect FLOW = new FlowStatusEffect()
             .addAttributeModifier(
@@ -195,6 +202,10 @@ public final class ModStatusEffects {
     }
 
     public static void register() {
+        Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("war_cry"),WAR_CRY);
+        Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("ruby_surge"),RUBY_SURGE);
+        Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("bulwark"),BULWARK);
+        Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("entangled"),ENTANGLED);
         addOptionalAttributeModifier(ARCANE_SURGE,SPELL_POWER_HASTE,"78520e7c-937d-4d52-93db-e17a6b22c198",.08D,EntityAttributeModifier.Operation.MULTIPLY_TOTAL);
         Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("arcane_surge"),ARCANE_SURGE);
         addOptionalAttributeModifier(
@@ -356,7 +367,7 @@ public final class ModStatusEffects {
                 BLOODLUST,
                 "com.cleannrooster.rpgmana.Rpgmana",
                 "MANACOST",
-                "ed99d004-60ad-4e59-a52b-b831022f20cd",
+                "b11d7a47-bcd1-4a18-acef-35dc50a49569",
                 -0.05D,
                 EntityAttributeModifier.Operation.MULTIPLY_TOTAL
         );
