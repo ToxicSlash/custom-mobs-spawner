@@ -4382,6 +4382,9 @@ public final class CustomSkillRegistry {
     }
 
     private static void applyEffect(LivingEntity entity, JsonObject json) {
+        applyEffect(entity,json,null);
+    }
+    private static void applyEffect(LivingEntity entity, JsonObject json, LivingEntity owner) {
         StatusEffect effect = statusEffect(json);
         if (effect == null) {
             return;
@@ -4414,7 +4417,10 @@ public final class CustomSkillRegistry {
         if (existing != null && stack && increment < 0 && amplifier < existing.getAmplifier()) {
             entity.removeStatusEffect(effect);
         }
-        entity.addStatusEffect(new StatusEffectInstance(effect, duration, amplifier));
+        StatusEffectInstance applied = new StatusEffectInstance(effect, duration, amplifier);
+        if (effect == com.ashtonthedev.custommobsspawner.effect.ModStatusEffects.COMBUSTION && owner != null)
+            entity.addStatusEffect(applied,owner);
+        else entity.addStatusEffect(applied);
     }
 
     private static int effectMaxAmplifier(JsonObject json, int fallback) {
@@ -4453,14 +4459,14 @@ public final class CustomSkillRegistry {
         if ("target".equals(targetMode)) {
             LivingEntity target = currentTarget(entity);
             if (target != null) {
-                applyEffect(target, action);
+                applyEffect(target, action, entity);
             }
             return;
         }
 
         double radius = action.has("radius") ? Math.max(0.0D, action.get("radius").getAsDouble()) : 8.0D;
         for (LivingEntity target : nearbyTargets(world, entity, action, radius)) {
-            applyEffect(target, action);
+            applyEffect(target, action, entity);
         }
     }
 

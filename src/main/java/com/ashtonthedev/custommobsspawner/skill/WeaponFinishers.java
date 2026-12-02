@@ -50,7 +50,7 @@ public final class WeaponFinishers {
     private static final Map<PulseKey, Pulse> PULSES = new HashMap<>();
     private static final Identifier LIGHTNING = new Identifier("cmobs","static_beam");
     private static final Identifier FLAME = new Identifier("cmobs","gem_flame_wave");
-    private record Mark(RegistryKey<World> dimension, UUID target, long expires, float bonus) {}
+    private record Mark(RegistryKey<World> dimension, UUID target, long expires, float bonus, float penetration) {}
     private record PulseKey(UUID owner, String family) {}
     private record Pulse(RegistryKey<World> dimension, Vec3d center, long expires, long next,
                          int interval, double radius, double strength, int targets) {}
@@ -201,6 +201,7 @@ public final class WeaponFinishers {
         // Actual immediate refill of the external ward resource needs provider verification.
         player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.MANA_WARD,ticks,
             Math.min(2,Math.max(0,combo)/5)));
+        player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.ARCANE_SURGE,ticks,Math.min(2,Math.max(0,combo)/6)));
         player.getServerWorld().spawnParticles(ParticleTypes.ENCHANT,player.getX(),player.getY()+1,player.getZ(),18,.6,.7,.6,.08);
     }
 
@@ -319,20 +320,33 @@ public final class WeaponFinishers {
         if (best == null) return;
         MARKS.put(player.getUuid(),new Mark(player.getWorld().getRegistryKey(),best.getUuid(),
             (long)player.getServer().getTicks()+duration(combo,resonance),
-            (float)Math.min(.65,(.12+steps*.015)*resonance)));
+            (float)Math.min(.65,(.12+steps*.015)*resonance),(float)Math.min(.45,(.10+steps*.01)*resonance)));
         player.getServerWorld().spawnParticles(ParticleTypes.CRIT,best.getX(),best.getY()+best.getHeight(),best.getZ(),12,.35,.25,.35,.05);
     }
 
     /** Modify the real arrow damage, without a second damage event or global vulnerability. */
-    public static float rangedMarkDamage(LivingEntity target,DamageSource source,float amount) {
-        if (MARKS.isEmpty() || amount<=0 || target.getWorld().isClient() || SpellComboHandler.isComboGainSuppressed()
+    private static Mark activeMark(LivingEntity target,DamageSource source) {
+        if (MARKS.isEmpty() || target.getWorld().isClient() || SpellComboHandler.isComboGainSuppressed()
             || !(source.getSource() instanceof PersistentProjectileEntity projectile)
-            || !(projectile.getOwner() instanceof ServerPlayerEntity owner)) return amount;
+            || !(projectile.getOwner() instanceof ServerPlayerEntity owner)) return null;
         Mark mark = MARKS.get(owner.getUuid());
         if (mark == null || !owner.isAlive() || owner.getServer().getTicks() >= mark.expires()
             || !mark.dimension().equals(target.getWorld().getRegistryKey()) || !mark.dimension().equals(owner.getWorld().getRegistryKey())
-            || !target.getUuid().equals(mark.target()) || owner.isTeammate(target)) return amount;
-        return amount*(1+mark.bonus());
+            || !target.getUuid().equals(mark.target()) || owner.isTeammate(target)) return null;
+        return mark;
+    }
+
+    public static float rangedMarkDamage(LivingEntity target,DamageSource source,float amount) {
+        if (amount<=0) return amount;
+        Mark mark = activeMark(target,source);
+        return mark == null ? amount : amount*(1+mark.bonus());
+    }
+
+    /** Per-hit armor reduction, never a global target armor debuff. */
+    public static float rangedMarkArmor(LivingEntity target,DamageSource source,float armor) {
+        if (armor<=0) return armor;
+        Mark mark = activeMark(target,source);
+        return mark == null ? armor : armor*(1-mark.penetration());
     }
 
     private static void flameWave(ServerPlayerEntity player,int combo,double resonance) {
@@ -343,8 +357,8 @@ public final class WeaponFinishers {
             if (offset.horizontalLengthSquared()>.01 && new Vec3d(offset.x,0,offset.z).normalize().dotProduct(forward)<.35) continue;
             var existing = mob.getStatusEffect(ModStatusEffects.COMBUSTION);
             if (existing != null) {
-                mob.removeStatusEffect(ModStatusEffects.COMBUSTION);
-                spellImpact(player,mob,FLAME,Math.min(2.5,(1+existing.getAmplifier()*.35)*resonance));
+                ModStatusEffects.detonateCombustion(mob);
+                if (mob.isAlive()) spellImpact(player,mob,FLAME,Math.min(2.5,(1+existing.getAmplifier()*.35)*resonance));
             } else {
                 spellImpact(player,mob,FLAME,.55+steps*.025);
             }

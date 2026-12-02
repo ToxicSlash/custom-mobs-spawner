@@ -2,6 +2,8 @@ package com.ashtonthedev.custommobsspawner.effect;
 
 import com.ashtonthedev.custommobsspawner.CustomMobsSpawner;
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
+import com.ashtonthedev.custommobsspawner.combat.SpellComboHandler;
+import net.minecraft.entity.mob.HostileEntity;
 import com.ashtonthedev.custommobsspawner.combat.ModAttributes;
 import com.ashtonthedev.custommobsspawner.compat.ManaCapacitorInfluxHandler;
 import net.minecraft.entity.LivingEntity;
@@ -60,6 +62,7 @@ public final class ModStatusEffects {
     private static final Identifier MORE_RPG_CLASSES_DAMAGE_REFLECT_MODIFIER = new Identifier("more_rpg_classes", "damage_reflect_modifier");
     private static final Identifier MORE_RPG_CLASSES_DAMAGE_TAKEN = new Identifier("more_rpg_classes", "damage_taken");
     private static final Identifier COMBUSTION_SPELL = new Identifier("simplyskills", "fire_explosion");
+    private static final Identifier COMBUSTION_FALLBACK_SPELL = new Identifier("cmobs","gem_flame_wave");
     private static final RegistryKey<DamageType> COMBUSTION_TICK_DAMAGE_TYPE = RegistryKey.of(
             RegistryKeys.DAMAGE_TYPE,
             CustomMobsSpawner.id("combustion_tick")
@@ -152,6 +155,7 @@ public final class ModStatusEffects {
             );
     public static final StatusEffect KINDLE = new KindleStatusEffect();
     public static final StatusEffect MANA_WARD = new ManaWardStatusEffect();
+    public static final StatusEffect ARCANE_SURGE = new StatusEffect(StatusEffectCategory.BENEFICIAL,0x679FFF) {};
     public static final StatusEffect MANA_INFLUX = new ManaInfluxStatusEffect();
     public static final StatusEffect COMBUSTION = new CombustionStatusEffect();
     public static final StatusEffect STATIC = new StaticStatusEffect();
@@ -191,6 +195,8 @@ public final class ModStatusEffects {
     }
 
     public static void register() {
+        addOptionalAttributeModifier(ARCANE_SURGE,SPELL_POWER_HASTE,"78520e7c-937d-4d52-93db-e17a6b22c198",.08D,EntityAttributeModifier.Operation.MULTIPLY_TOTAL);
+        Registry.register(Registries.STATUS_EFFECT,CustomMobsSpawner.id("arcane_surge"),ARCANE_SURGE);
         addOptionalAttributeModifier(
                 PRECISION,
                 ZENITH_CRIT_CHANCE,
@@ -471,48 +477,63 @@ public final class ModStatusEffects {
         }
     }
 
-    private static void triggerCombustion(LivingEntity origin, int amplifier) {
-        if (!(origin.getWorld() instanceof ServerWorld world)) {
-            return;
-        }
+    private static LivingEntity combustionOwner(LivingEntity origin, CombustionAttribution.Source attribution) {
+        if (attribution == null || !(origin.getWorld() instanceof ServerWorld world)) return null;
+        var entity = world.getEntity(attribution.owner());
+        return entity instanceof LivingEntity living && living.isAlive() ? living : null;
+    }
 
-        Spell registrySpell = SpellRegistry.getSpell(COMBUSTION_SPELL);
-        if (registrySpell == null) {
-            return;
-        }
+    /** Explicitly consumes the existing stack and uses its original caster, not the burning victim. */
+    public static boolean detonateCombustion(LivingEntity origin) {
+        var active = origin.getStatusEffect(COMBUSTION);
+        if (active == null || !(origin.getWorld() instanceof ServerWorld)) return false;
+        var attribution = ((CombustionAttribution)origin).cmobs$getCombustionSource();
+        origin.removeStatusEffect(COMBUSTION);
+        triggerCombustion(origin,active.getAmplifier(),attribution);
+        return true;
+    }
 
-        Spell spell = registrySpell;
-        SpellInfo spellInfo = new SpellInfo(spell, COMBUSTION_SPELL);
-        Vec3d position = origin.getPos();
-        SpellHelper.ImpactContext impactContext = new SpellHelper.ImpactContext(
-                1.0F,
-                0.0F,
-                position,
-                combustionSpellPower(origin, spell, amplifier),
-                SpellHelper.impactTargetingMode(spell)
-        );
-
-        if (spell.release != null && spell.release.particles != null) {
-            ParticleHelper.sendBatches(origin, spell.release.particles);
-        }
-        if (spell.release != null && spell.release.sound != null) {
-            SoundHelper.playSound(world, origin, spell.release.sound);
-        }
+    private static void triggerCombustion(LivingEntity origin, int amplifier, CombustionAttribution.Source attribution) {
+        if (!(origin.getWorld() instanceof ServerWorld world)) return;
         playCombustionExplosionFeedback(world, origin);
-
-        double radius = spell.range > 0.0F ? spell.range : COMBUSTION_FALLBACK_RADIUS;
-        Box box = origin.getBoundingBox().expand(radius);
-        for (LivingEntity target : world.getEntitiesByClass(LivingEntity.class, box, LivingEntity::isAlive)) {
-            boolean damaged = SpellHelper.performImpacts(world, origin, target, origin, spellInfo, impactContext, false);
-            if (damaged && target != origin && target instanceof MobEntity && world.random.nextFloat() < COMBUSTION_CHAIN_CHANCE) {
-                target.addStatusEffect(new StatusEffectInstance(COMBUSTION, COMBUSTION_CHAIN_DURATION_TICKS, 0));
-            }
+        LivingEntity owner = combustionOwner(origin,attribution);
+        // Never impersonate the victim as caster. Unowned or unloaded-caster
+        // effects retain their neutral tick damage and feedback, not collateral damage.
+        if (owner == null || owner == origin) return;
+        Identifier spellId = COMBUSTION_SPELL;
+        Spell spell = SpellRegistry.getSpell(spellId);
+        if (spell == null) {
+            spellId = COMBUSTION_FALLBACK_SPELL;
+            spell = SpellRegistry.getSpell(spellId);
         }
+        if (spell == null) return;
+        SpellInfo spellInfo = new SpellInfo(spell,spellId);
+        Vec3d position = origin.getPos();
+        SpellHelper.ImpactContext context = new SpellHelper.ImpactContext(1,0,position,
+            combustionSpellPower(owner,spell,amplifier),SpellHelper.impactTargetingMode(spell));
+        double radius = Math.min(6,spell.range > 0 ? spell.range : COMBUSTION_FALLBACK_RADIUS);
+        var targets = world.getEntitiesByClass(LivingEntity.class,origin.getBoundingBox().expand(radius),
+            target -> target.isAlive() && target != owner && !owner.isTeammate(target)
+                && target.squaredDistanceTo(origin)<=radius*radius
+                && (target == origin || (target instanceof MobEntity mob && (mob instanceof HostileEntity || mob.getTarget()==owner))));
+        targets.sort(java.util.Comparator.comparingDouble(origin::squaredDistanceTo));
+        SpellComboHandler.beginComboGainSuppression();
+        try {
+            for (int index=0;index<Math.min(12,targets.size());index++) {
+                LivingEntity target = targets.get(index);
+                boolean damaged = SpellHelper.performImpacts(world,owner,target,origin,spellInfo,context,false);
+                if (damaged && target.isAlive() && target != origin && attribution.hops()<2
+                    && !target.hasStatusEffect(COMBUSTION) && world.random.nextFloat()<COMBUSTION_CHAIN_CHANCE) {
+                    if (target.addStatusEffect(new StatusEffectInstance(COMBUSTION,COMBUSTION_CHAIN_DURATION_TICKS,0),owner))
+                        ((CombustionAttribution)target).cmobs$setCombustionSource(new CombustionAttribution.Source(owner.getUuid(),attribution.hops()+1));
+                }
+            }
+        } finally { SpellComboHandler.endComboGainSuppression(); }
     }
 
     private static SpellPower.Result combustionSpellPower(LivingEntity origin, Spell spell, int amplifier) {
         SpellPower.Result existingPower = SpellPower.getSpellPower(spell.school, origin);
-        double damage = combustionImpactDamage(origin, existingPower);
+        double damage = combustionImpactDamage(origin, existingPower) * (1 + Math.min(2,Math.max(0,amplifier))*.25);
         double coefficient = firstDamageCoefficient(spell);
         double baseValue = coefficient <= 0.0D ? damage : damage / coefficient;
         return new SpellPower.Result(existingPower.school(), Math.max(0.0D, baseValue), existingPower.criticalChance(), existingPower.criticalDamage());
@@ -553,8 +574,16 @@ public final class ModStatusEffects {
             return;
         }
 
+        var attribution = ((CombustionAttribution)entity).cmobs$getCombustionSource();
+        LivingEntity owner = combustionOwner(entity,attribution);
         entity.timeUntilRegen = 0;
-        entity.damage(world.getDamageSources().create(COMBUSTION_TICK_DAMAGE_TYPE), damage);
+        SpellComboHandler.beginComboGainSuppression();
+        try {
+            var source = owner == null || owner == entity
+                ? world.getDamageSources().create(COMBUSTION_TICK_DAMAGE_TYPE)
+                : new net.minecraft.entity.damage.DamageSource(world.getRegistryManager().get(RegistryKeys.DAMAGE_TYPE).entryOf(COMBUSTION_TICK_DAMAGE_TYPE),owner);
+            entity.damage(source,damage);
+        } finally { SpellComboHandler.endComboGainSuppression(); }
     }
 
     private static void playCombustionExplosionFeedback(ServerWorld world, LivingEntity origin) {
@@ -666,7 +695,8 @@ public final class ModStatusEffects {
             applyCombustionTickDamage(entity, amplifier);
             StatusEffectInstance instance = entity.getStatusEffect(COMBUSTION);
             if (instance != null && instance.getDuration() <= 1) {
-                triggerCombustion(entity, amplifier);
+                var attribution = ((CombustionAttribution)entity).cmobs$getCombustionSource();
+                triggerCombustion(entity, amplifier, attribution);
             }
         }
     }

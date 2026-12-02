@@ -34,7 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(LivingEntity.class)
-public abstract class LivingEntityMixin {
+public abstract class LivingEntityMixin implements com.ashtonthedev.custommobsspawner.effect.CombustionAttribution {
     private static final Identifier MORE_RPG_CLASSES_RAGE_MODIFIER =
             new Identifier("more_rpg_classes", "rage_modifier");
     private static final int MANA_REFUND_ON_MOB_KILL = 8;
@@ -42,6 +42,47 @@ public abstract class LivingEntityMixin {
     private static final Map<UUID, Long> SPELL_RAGE_COOLDOWNS = new ConcurrentHashMap<>();
 
     private float customMobsSpawner$healthAndAbsorptionBeforeDamage;
+    @org.spongepowered.asm.mixin.Unique
+    private com.ashtonthedev.custommobsspawner.effect.CombustionAttribution.Source cmobs$combustionSource;
+    @Override
+    public com.ashtonthedev.custommobsspawner.effect.CombustionAttribution.Source cmobs$getCombustionSource() {
+        return cmobs$combustionSource;
+    }
+    @Override
+    public void cmobs$setCombustionSource(com.ashtonthedev.custommobsspawner.effect.CombustionAttribution.Source source) {
+        cmobs$combustionSource = source;
+    }
+
+    @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
+    private void cmobs$writeCombustionSource(net.minecraft.nbt.NbtCompound nbt, CallbackInfo ci) {
+        if (cmobs$combustionSource == null || !((LivingEntity)(Object)this).hasStatusEffect(
+                com.ashtonthedev.custommobsspawner.effect.ModStatusEffects.COMBUSTION)) return;
+        nbt.putUuid("CMobsCombustionOwner",cmobs$combustionSource.owner());
+        nbt.putInt("CMobsCombustionHops",cmobs$combustionSource.hops());
+    }
+
+    @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
+    private void cmobs$readCombustionSource(net.minecraft.nbt.NbtCompound nbt, CallbackInfo ci) {
+        cmobs$combustionSource = nbt.containsUuid("CMobsCombustionOwner")
+                && ((LivingEntity)(Object)this).hasStatusEffect(com.ashtonthedev.custommobsspawner.effect.ModStatusEffects.COMBUSTION)
+                ? new com.ashtonthedev.custommobsspawner.effect.CombustionAttribution.Source(
+                    nbt.getUuid("CMobsCombustionOwner"),nbt.getInt("CMobsCombustionHops")) : null;
+    }
+
+    @Inject(method = "addStatusEffect(Lnet/minecraft/entity/effect/StatusEffectInstance;Lnet/minecraft/entity/Entity;)Z", at = @At("RETURN"))
+    private void cmobs$trackCombustionSource(net.minecraft.entity.effect.StatusEffectInstance effect, Entity source,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValue() && effect.getEffectType() == com.ashtonthedev.custommobsspawner.effect.ModStatusEffects.COMBUSTION) {
+            cmobs$combustionSource = source instanceof LivingEntity living
+                ? new com.ashtonthedev.custommobsspawner.effect.CombustionAttribution.Source(living.getUuid(),0) : null;
+        }
+    }
+
+    @Inject(method = "onStatusEffectRemoved", at = @At("TAIL"))
+    private void cmobs$clearCombustionSource(net.minecraft.entity.effect.StatusEffectInstance effect, CallbackInfo ci) {
+        if (effect.getEffectType() == com.ashtonthedev.custommobsspawner.effect.ModStatusEffects.COMBUSTION)
+            cmobs$combustionSource = null;
+    }
 
     @ModifyVariable(method = "damage", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private float customMobsSpawner$applyMobStaggerDamageBonus(float amount, DamageSource source) {
@@ -55,6 +96,13 @@ public abstract class LivingEntityMixin {
             return spellProjectileOverride;
         }
         return amount;
+    }
+
+    @org.spongepowered.asm.mixin.injection.ModifyArgs(method = "applyArmorToDamage",
+        at = @At(value="INVOKE",target="Lnet/minecraft/entity/DamageUtil;getDamageLeft(FFF)F"))
+    private void cmobs$applyDeadeyePenetration(org.spongepowered.asm.mixin.injection.invoke.arg.Args args,DamageSource source,float amount) {
+        float armor = args.get(1);
+        args.set(1,com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.rangedMarkArmor((LivingEntity)(Object)this,source,armor));
     }
 
     @ModifyVariable(method = "applyDamage", at = @At("HEAD"), argsOnly = true, ordinal = 0)
@@ -180,7 +228,8 @@ public abstract class LivingEntityMixin {
                 }
                 PlayerParryHandler.applyTakenDamagePostureLoss(player, source, actualLoss);
             }
-            MeleeAttackContext.recordDamageSuccess((LivingEntity) (Object) this, source);
+            if (!com.ashtonthedev.custommobsspawner.combat.SpellComboHandler.isComboGainSuppressed())
+                MeleeAttackContext.recordDamageSuccess((LivingEntity) (Object) this, source);
             ComboHandler.recordDamageSuccess((LivingEntity) (Object) this, source);
             customMobsSpawner$runRangedHitSkill(source);
             customMobsSpawner$runRangedWeaponAttackSkill(source);

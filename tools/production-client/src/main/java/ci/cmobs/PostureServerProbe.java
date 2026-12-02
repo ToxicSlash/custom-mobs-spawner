@@ -416,8 +416,9 @@ public final class PostureServerProbe implements ModInitializer {
                     ItemStack sword = player.getMainHandStack();
                     if (!sword.isOf(Items.IRON_SWORD)) throw new IllegalStateException("Expected held iron sword");
                     var sockets = new net.minecraft.nbt.NbtList();
-                    sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t3_diamond"))).writeNbt(new NbtCompound()));
-                    sword.getOrCreateNbt().putInt("GemSlots",1);
+                    for (String family : List.of("diamond","sapphire","citrine","amethyst","ruby"))
+                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t3_"+family))).writeNbt(new NbtCompound()));
+                    sword.getOrCreateNbt().putInt("GemSlots",5);
                     sword.getOrCreateNbt().put("Gems",sockets);
                     player.removeStatusEffect(flow);
                     player.removeStatusEffect(StatusEffects.ABSORPTION);
@@ -435,6 +436,15 @@ public final class PostureServerProbe implements ModInitializer {
                 case "finisherreleasecheck" -> {
                     if (!player.hasStatusEffect(StatusEffects.ABSORPTION) || player.getAbsorptionAmount() <= 0)
                         throw new IllegalStateException("Delayed Diamond Bulwark did not release");
+                    StatusEffect surge = Registries.STATUS_EFFECT.get(new Identifier("cmobs","arcane_surge"));
+                    StatusEffect ward = Registries.STATUS_EFFECT.get(new Identifier("cmobs","mana_ward"));
+                    if (!player.hasStatusEffect(surge) || !player.hasStatusEffect(ward))
+                        throw new IllegalStateException("Sapphire did not release");
+                    Class<?> finishers = Class.forName(PREFIX+"skill.WeaponFinishers");
+                    var pulses = (Map<?,?>)getField(finishers,"PULSES",null);
+                    if (pulses.size()!=2) throw new IllegalStateException("Expected one Citrine and one Amethyst pulse: "+pulses.size());
+                    player.removeStatusEffect(surge);
+                    player.removeStatusEffect(ward);
                     Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");
                     if ((int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player) != 0)
                         throw new IllegalStateException("Finisher regenerated combo");
@@ -448,6 +458,18 @@ public final class PostureServerProbe implements ModInitializer {
                     player.removeStatusEffect(StatusEffects.ABSORPTION);
                     combo.getMethod("reset",ServerPlayerEntity.class).invoke(null,player);
                     player.setStackInHand(Hand.MAIN_HAND,new ItemStack(Items.IRON_SWORD));
+                    // Validate owner data on the actual entity NBT contract, not a simulated model.
+                    var combustion = Registries.STATUS_EFFECT.get(new Identifier("cmobs","combustion"));
+                    living.removeStatusEffect(combustion);
+                    living.addStatusEffect(new StatusEffectInstance(combustion,40,1),player);
+                    NbtCompound saved = living.writeNbt(new NbtCompound());
+                    if (!saved.containsUuid("CMobsCombustionOwner") || !saved.getUuid("CMobsCombustionOwner").equals(player.getUuid()))
+                        throw new IllegalStateException("Combustion source not persisted");
+                    living.removeStatusEffect(combustion);
+                    NbtCompound cleared = living.writeNbt(new NbtCompound());
+                    if (cleared.contains("CMobsCombustionOwner")) throw new IllegalStateException("Removed combustion retained owner");
+                    finishers.getMethod("disconnected",UUID.class).invoke(null,player.getUuid());
+                    if (!pulses.isEmpty()) throw new IllegalStateException("Released pulses retained after cleanup");
                     System.out.println("CMOBS_GEM_FINISHER_RELEASE_OK");
                 }
                 case "combatreset" -> {

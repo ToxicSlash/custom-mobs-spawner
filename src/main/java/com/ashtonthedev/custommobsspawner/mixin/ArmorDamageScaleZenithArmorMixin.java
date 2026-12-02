@@ -71,6 +71,7 @@ public abstract class ArmorDamageScaleZenithArmorMixin {
         damageArmor(source, amount);
         float toughness = (float) getAttributeValue(EntityAttributes.GENERIC_ARMOR_TOUGHNESS);
         float armor = customMobsSpawner$zenithAdjustedArmor(source, getArmor(), toughness);
+        armor = com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.rangedMarkArmor((LivingEntity)(Object)this,source,armor);
         float scaledDamage = amount;
 
         try {
