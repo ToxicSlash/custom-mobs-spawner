@@ -7,7 +7,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [full, build]
+        options: [full, build, ai, combat]
         default: full
 permissions:
   contents: read
@@ -26,6 +26,7 @@ jobs:
       run:
         shell: cmd
     env:
+      CMOBS_PROFILE: ${{ (inputs.suite == 'ai' || inputs.suite == 'combat') && inputs.suite || '' }}
       CMOBS_MOD_SOURCE: "${{ vars.CMOBS_MOD_SOURCE }}"
       ADADV_INSTANCE_PATH: "${{ vars.ADADV_INSTANCE_PATH }}"
       ADADV_CURSEFORGE_INSTANCE: "${{ vars.ADADV_CURSEFORGE_INSTANCE }}"
@@ -91,10 +92,10 @@ jobs:
         shell: cmd
         run: gradlew.bat build --no-daemon --console=plain
       - name: Dedicated server and custom mob datapack smoke
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' && inputs.suite != 'combat' }}
         run: '"%PYTHON_EXE%" tools/smoke_server.py'
       - name: Ice and Fire custom attributes and persistence
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' && inputs.suite != 'ai' && inputs.suite != 'combat' }}
         run: '"%PYTHON_EXE%" tools/smoke_server.py --ice-and-fire'
       - name: Publish diagnostics
         if: always()
@@ -115,6 +116,7 @@ jobs:
       run:
         shell: cmd
     env:
+      CMOBS_PROFILE: ${{ (inputs.suite == 'ai' || inputs.suite == 'combat') && inputs.suite || '' }}
       CMOBS_MOD_SOURCE: "${{ vars.CMOBS_MOD_SOURCE }}"
       ADADV_INSTANCE_PATH: "${{ vars.ADADV_INSTANCE_PATH }}"
       ADADV_CURSEFORGE_INSTANCE: "${{ vars.ADADV_CURSEFORGE_INSTANCE }}"
@@ -177,12 +179,14 @@ jobs:
       group: cmobs-desktop-${{ github.ref }}
       cancel-in-progress: false
     needs: [visual, background]
-    if: ${{ !cancelled() && inputs.suite != 'build' && needs.background.outputs.build_ok == 'success' }}
+    if: ${{ !cancelled() && inputs.suite != 'build' && inputs.suite != 'ai' && needs.background.outputs.build_ok == 'success' }}
     runs-on: [self-hosted, Windows, "${{ vars.ADADV_VISUAL_RUNNER_LABEL || 'visual-test' }}"]
     timeout-minutes: 35
     defaults:
       run:
         shell: cmd
+    env:
+      CMOBS_PROFILE: ${{ (inputs.suite == 'ai' || inputs.suite == 'combat') && inputs.suite || '' }}
     steps:
       - uses: actions/checkout@v4
         with:

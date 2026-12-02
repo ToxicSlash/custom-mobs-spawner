@@ -20,6 +20,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_ci import ROOT, OUT, discover, metadata, sha
+from compat_profiles import selected, load_export
 
 def choose(paths, label):
     if not paths:
@@ -75,6 +76,18 @@ def pinned_modernfix():
 def resolve(extra=(), client=False):
     built = choose([p for p in (ROOT / "build/libs").glob("*.jar")
                     if not p.name.endswith(("-sources.jar", "-dev.jar")) and metadata(p).get("id") == "cmobs"], "built cmobs")
+    profile=selected()
+    if profile:
+        paths=load_export(ROOT/"ci-desktop",profile,sha,metadata)
+        # All named roots and their closure were resolved from the live pack.
+        # No mix with compile-only jars or arbitrary updated downloads.
+        chosen=[built]+[p for p in paths if client or metadata(p).get("environment")!="client"]
+        available=set().union(*(provided(p) for p in chosen)) | {"minecraft","java","fabricloader"}
+        required=set(extra) | set().union(*(set(metadata(p).get("depends",{})) for p in chosen))
+        if required-available:
+            raise RuntimeError(f"{profile} runtime missing dependencies: {sorted(required-available)}")
+        print("CMOBS_COMPAT_PROFILE_RUNTIME",profile,"client" if client else "server",len(chosen),flush=True)
+        return chosen
     candidates = [(p, metadata(p)) for p in discover()]
     candidates = [(p, m) for p, m in candidates if m and (client or m.get("environment") != "client")
                   and m.get("id") not in {"cmobs", "automodpack", "smitherz"}]

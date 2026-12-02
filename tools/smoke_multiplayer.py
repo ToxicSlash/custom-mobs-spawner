@@ -16,12 +16,13 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_server import ROOT, OUT, resolve
 from smoke_client import gradle, execute
-from prepare_ci import metadata
+from prepare_ci import metadata, sha
 
 def main():
     evidence = OUT / "multiplayer"
     evidence.mkdir(parents=True, exist_ok=True)
     chosen = resolve(extra=("bettercombat", "amethyst_imbuement"), client=True)
+    (evidence/"runtime.json").write_text(json.dumps({p.name:sha(p) for p in chosen},indent=2))
     with tempfile.TemporaryDirectory(prefix="cmobs-mp-", dir=os.environ["RUNNER_TEMP"], ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
         coord, mods, server_dir = root / "coord", root / "mods", root / "server"
@@ -41,7 +42,10 @@ def main():
         if len(probes) != 1:
             raise RuntimeError("Expected exactly one production probe")
         shutil.copy2(probes[0], mods / probes[0].name)
-        shutil.copytree(mods, server_dir / "mods")
+        (server_dir/"mods").mkdir()
+        for jar in mods.glob("*.jar"):
+            if metadata(jar).get("environment")!="client":
+                shutil.copy2(jar,server_dir/"mods"/jar.name)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]

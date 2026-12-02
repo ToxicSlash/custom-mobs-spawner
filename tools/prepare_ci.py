@@ -11,6 +11,9 @@ import re
 import shutil
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from compat_profiles import selected, stage
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "ci-output"
 OUT.mkdir(exist_ok=True)
@@ -215,6 +218,15 @@ def main():
                         recovered.writestr(n, z.read(n))
     if exporting:
         export_runtime(jars, dest, report)
+        profile = selected()
+        if profile:
+            # Exclude compile-only/recovered jars; compatibility must use
+            # the current desktop installation, not mixed versions.
+            installed = [(j, metadata(j)) for j in jars
+                         if not j.is_relative_to(ROOT/"run") and not j.is_relative_to(ROOT/"ci-desktop")]
+            required = set(json.loads((ROOT/"src/main/resources/fabric.mod.json").read_text())["depends"]) | {"botania","trinkets","rpgmana"}
+            manifest = stage(profile,installed,required,OUT/"profile-jars",metadata,sha,ids_in)
+            (OUT/"profile-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (OUT / "dependency-manifest.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     if exporting:
