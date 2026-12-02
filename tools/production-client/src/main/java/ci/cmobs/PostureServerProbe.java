@@ -435,7 +435,7 @@ public final class PostureServerProbe implements ModInitializer {
                     if (!sword.isOf(Items.IRON_SWORD)) throw new IllegalStateException("Expected held iron sword");
                     var sockets = new net.minecraft.nbt.NbtList();
                     for (String family : List.of("diamond","sapphire","citrine","amethyst","ruby"))
-                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz",(family.equals("citrine")?"t5_":"t3_")+family))).writeNbt(new NbtCompound()));
+                        sockets.add(new ItemStack(Registries.ITEM.get(new Identifier("smitherz","t5_"+family))).writeNbt(new NbtCompound()));
                     sword.getOrCreateNbt().putInt("GemSlots",5);
                     sword.getOrCreateNbt().put("Gems",sockets);
                     player.removeStatusEffect(flow);
@@ -466,6 +466,10 @@ public final class PostureServerProbe implements ModInitializer {
                         throw new IllegalStateException("Sapphire did not release");
                     Class<?> finishers = Class.forName(PREFIX+"skill.WeaponFinishers");
                     var pulses = (Map<?,?>)getField(finishers,"PULSES",null);
+                    var evolutions = (Map<?,?>)getField(finishers,"EVOLUTIONS",null);
+                    Object evolved = evolutions.get(player.getUuid());
+                    if (evolved == null || ((Map<?,?>)getField(evolved.getClass(),"families",evolved)).size()!=4)
+                        throw new IllegalStateException("Tier V family release state missing");
                     if (pulses.size()!=2) throw new IllegalStateException("Expected one Citrine and one Amethyst pulse: "+pulses.size());
                     player.removeStatusEffect(surge);
                     player.removeStatusEffect(ward);
@@ -493,7 +497,8 @@ public final class PostureServerProbe implements ModInitializer {
                     NbtCompound cleared = living.writeNbt(new NbtCompound());
                     if (cleared.contains("CMobsCombustionOwner")) throw new IllegalStateException("Removed combustion retained owner");
                     finishers.getMethod("disconnected",UUID.class).invoke(null,player.getUuid());
-                    if (!pulses.isEmpty()) throw new IllegalStateException("Released pulses retained after cleanup");
+                    if (!pulses.isEmpty() || evolutions.containsKey(player.getUuid())) throw new IllegalStateException("Released effects retained after cleanup");
+                    player.removeStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","shadowphase")));
                     System.out.println("CMOBS_GEM_FINISHER_RELEASE_OK");
                 }
                 case "combatreset" -> {

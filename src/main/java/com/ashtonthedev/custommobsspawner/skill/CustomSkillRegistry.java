@@ -339,6 +339,7 @@ public final class CustomSkillRegistry {
         attachPlayerSkills(player);
 
         WeaponFinishers.onDirectHit(player,target);
+        WeaponFinishers.onRangedAccepted(player,target);
         for (CustomSkillDefinition skill : skillsFor(SkillTrigger.ON_RANGED_HIT)) {
             if (!player.getCommandTags().contains(tagFor(skill.id()))) {
                 continue;
@@ -355,6 +356,7 @@ public final class CustomSkillRegistry {
         attachPlayerSkills(player);
 
         WeaponFinishers.onDirectHit(player,target);
+        WeaponFinishers.onSpellImpact(player,target,spellInfo);
         boolean previous = SPELL_HIT_PROC_CONTEXT.get();
         SpellInfo previousSpellInfo = SPELL_HIT_PROC_SPELL.get();
         SPELL_HIT_PROC_CONTEXT.set(true);
@@ -4248,7 +4250,10 @@ public final class CustomSkillRegistry {
         Box destinationBox = entity.getBoundingBox().offset(offset);
         if (SpawnSafety.isLoaded(world, destinationBox) && world.isSpaceEmpty(entity, destinationBox)) {
             Rotation rotation = faceTarget ? lookRotation(entity.getEyePos().add(offset), projectileTargetPos(lookTarget, json)) : null;
+            Vec3d origin = entity.getPos();
             moveDodgeEntity(entity, offset, rotation);
+            if (entity instanceof ServerPlayerEntity player && player.getPos().squaredDistanceTo(origin)>.01)
+                WeaponFinishers.onDodge(player,origin);
         } else if (json.has("fallback_velocity") && json.get("fallback_velocity").getAsBoolean()) {
             double fallbackStrength = json.has("fallback_strength") ? json.get("fallback_strength").getAsDouble() : 0.35D;
             Vec3d fallbackVelocity = offset.normalize().multiply(fallbackStrength);

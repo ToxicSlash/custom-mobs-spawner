@@ -189,7 +189,10 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
                 return;
             }
             PlayerParryHandler.recordLivingEntityHit(player, source);
-            if (PlayerParryHandler.tryParry(player, source) || PlayerParryHandler.tryAbsorbBlock(player, source, amount)) {
+            boolean parried = PlayerParryHandler.tryParry(player,source);
+            if (parried || PlayerParryHandler.tryAbsorbBlock(player,source,amount)) {
+                if (player instanceof ServerPlayerEntity serverPlayer)
+                    com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onDefended(serverPlayer,source,amount,parried);
                 cir.setReturnValue(false);
                 return;
             }
@@ -239,6 +242,8 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
 
     @Inject(method = "onDeath", at = @At("HEAD"))
     private void customMobsSpawner$whenKilled(DamageSource damageSource, CallbackInfo ci) {
+        if ((Object)this instanceof LivingEntity victim && damageSource.getAttacker() instanceof ServerPlayerEntity player)
+            com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onKilled(player,victim,damageSource);
         customMobsSpawner$refundManaOnMobKill(damageSource);
         CustomSkillRegistry.run((LivingEntity) (Object) this, SkillTrigger.WHEN_KILLED);
     }

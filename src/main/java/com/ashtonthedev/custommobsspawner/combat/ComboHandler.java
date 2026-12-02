@@ -66,7 +66,12 @@ public final class ComboHandler {
             return;
         }
 
+        com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onRangedMiss(player);
         reset(player);
+    }
+
+    public static void refreshExisting(ServerPlayerEntity player) {
+        if (COMBOS.getOrDefault(player.getUuid(),0)>0) RESET_DELAYS.put(player.getUuid(),RESET_TICKS);
     }
 
     public static void increment(ServerPlayerEntity player) {

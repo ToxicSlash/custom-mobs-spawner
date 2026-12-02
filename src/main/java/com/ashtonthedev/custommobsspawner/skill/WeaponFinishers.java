@@ -50,6 +50,18 @@ public final class WeaponFinishers {
     private static final Map<UUID, Bloom> BLOOMS = new HashMap<>();
     private static final Map<UUID, Mark> MARKS = new HashMap<>();
     private static final Map<PulseKey, Pulse> PULSES = new HashMap<>();
+    private static final Map<UUID, Evolution> EVOLUTIONS = new HashMap<>();
+    private static final Map<UUID, Echo> ECHOES = new HashMap<>();
+    private record Empowerment(long expires,long ceiling,double resonance) {}
+    private static final class Evolution {
+        final RegistryKey<World> dimension;
+        final Map<String,Empowerment> families = new HashMap<>();
+        long stampedeNext, arcaneNext, blurNext, huntNext;
+        int arcaneCharges, huntHits;
+        double storedForce;
+        Evolution(RegistryKey<World> dimension) { this.dimension=dimension; }
+    }
+    private record Echo(RegistryKey<World> dimension,UUID target,Identifier spell,long executeAt,double strength) {}
     private static final Identifier LIGHTNING = new Identifier("cmobs","static_beam");
     private static final Identifier FLAME = new Identifier("cmobs","gem_flame_wave");
     private static final Identifier FROST = new Identifier("cmobs","gem_glacial_shatter");
@@ -111,17 +123,26 @@ public final class WeaponFinishers {
     static void cancelPending(UUID player) { PENDING.remove(player); }
     static void cancel(UUID player) {
         PENDING.remove(player);
+        EVOLUTIONS.remove(player);
+        ECHOES.remove(player);
         BLOOMS.remove(player);
         MARKS.remove(player);
         PULSES.keySet().removeIf(key -> key.owner().equals(player));
     }
     public static void disconnected(UUID player) { cancel(player); }
-    static void clearPending() { PENDING.clear(); BLOOMS.clear(); MARKS.clear(); PULSES.clear(); }
+    static void clearPending() { PENDING.clear(); BLOOMS.clear(); MARKS.clear(); PULSES.clear(); EVOLUTIONS.clear(); ECHOES.clear(); }
     public static void stopped() { clearPending(); COOLDOWNS.clear(); }
 
     static void tick(MinecraftServer server) {
         if (!PULSES.isEmpty()) tickPulses(server);
+        if (!ECHOES.isEmpty()) tickEchoes(server);
         if (server.getTicks() % 20 != 0) return;
+        EVOLUTIONS.entrySet().removeIf(e -> {
+            var player = server.getPlayerManager().getPlayer(e.getKey());
+            if (player==null || !player.isAlive() || !e.getValue().dimension.equals(player.getWorld().getRegistryKey())) return true;
+            e.getValue().families.values().removeIf(f -> f.expires()<=server.getTicks());
+            return e.getValue().families.isEmpty();
+        });
         MARKS.entrySet().removeIf(e -> {
             var player = server.getPlayerManager().getPlayer(e.getKey());
             return player == null || !player.isAlive() || e.getValue().expires() <= server.getTicks()
@@ -144,6 +165,10 @@ public final class WeaponFinishers {
         Snapshot snapshot = PENDING.remove(player.getUuid());
         if (snapshot.aspects().isEmpty()) return;
         for (Aspect aspect : snapshot.aspects()) {
+            if (aspect.tier()>=5 && switch(aspect.family()) {
+                case "ruby","sapphire","diamond","emerald","jade","amethyst" -> true;
+                default -> false;
+            }) empower(player,aspect,snapshot.combo());
             switch (aspect.family()) {
                 case "ruby" -> warCry(player,snapshot.combo(),aspect.resonance());
                 case "diamond" -> bulwark(player,snapshot.combo(),aspect.resonance());
@@ -152,7 +177,10 @@ public final class WeaponFinishers {
                 case "tanzanite" -> glacialShatter(player,snapshot.combo(),aspect.resonance(),aspect.tier()>=5);
                 case "citrine" -> overload(player,snapshot.combo(),aspect.resonance(),aspect.tier()>=5);
                 case "jade" -> deadeye(player,snapshot.combo(),aspect.resonance());
-                case "amethyst" -> afterimage(player,snapshot.combo(),aspect.resonance());
+                case "amethyst" -> {
+                    afterimage(player,snapshot.combo(),aspect.resonance());
+                    if (aspect.tier()>=5) player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.SHADOWPHASE,duration(snapshot.combo(),aspect.resonance()),0));
+                }
                 case "topaz" -> {
                     flameWave(player,snapshot.combo(),aspect.resonance());
                     if (aspect.tier()>=5) magmaEruption(player,snapshot.combo(),aspect.resonance());
@@ -229,7 +257,7 @@ public final class WeaponFinishers {
             targets.add(mob.getUuid());
         }
         if (!targets.isEmpty()) BLOOMS.put(player.getUuid(),new Bloom(player.getWorld().getRegistryKey(),
-            (long)player.getServer().getTicks()+Math.min(80,ticks),Math.min(6,(1+Math.max(0,combo)*.15)*resonance),java.util.Set.copyOf(targets),0));
+            (long)player.getServer().getTicks()+Math.min(active(player,"emerald")!=null?140:80,ticks),Math.min(6,(1+Math.max(0,combo)*.15)*resonance),java.util.Set.copyOf(targets),0));
         player.getServerWorld().spawnParticles(ParticleTypes.HAPPY_VILLAGER,player.getX(),player.getY()+1,player.getZ(),18,.8,.5,.8,.04);
     }
 
@@ -242,7 +270,20 @@ public final class WeaponFinishers {
                 || !bloom.dimension().equals(player.getWorld().getRegistryKey())
                 || !bloom.targets().contains(target.getUuid()) || CombatAllies.allied(player,target)) return;
         // Reserve the cooldown before healing: callbacks cannot re-enter the same proc.
-        BLOOMS.put(player.getUuid(),new Bloom(bloom.dimension(),bloom.expires(),bloom.healing(),bloom.targets(),now+10));
+        java.util.Set<UUID> marked = bloom.targets();
+        if (active(player,"emerald")!=null && target instanceof MobEntity mob && marked.size()<12) {
+            var spread = new java.util.HashSet<>(marked);
+            for (MobEntity candidate : enemies(player,mob.getPos(),3,4)) {
+                if (spread.size()>=12) break;
+                if (!spread.add(candidate.getUuid())) continue;
+                if (!candidate.getType().isIn(ModEntityTypeTags.NO_STUN))
+                    candidate.addStatusEffect(new StatusEffectInstance(ModStatusEffects.ENTANGLED,30,0),player);
+                else candidate.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,30,0),player);
+                break;
+            }
+            marked = java.util.Set.copyOf(spread);
+        }
+        BLOOMS.put(player.getUuid(),new Bloom(bloom.dimension(),bloom.expires(),bloom.healing(),marked,now+10));
         healBloomAllies(player,(float)bloom.healing());
     }
 
@@ -250,19 +291,20 @@ public final class WeaponFinishers {
      * ally budget. Recheck team membership on each heal, not at cast time. */
     public static void healBloomAllies(ServerPlayerEntity player,float amount) {
         if (!Float.isFinite(amount) || amount<=0 || !player.isAlive()) return;
-        if (player.getHealth()<player.getMaxHealth()) player.heal(amount);
+        healRecipient(player,amount,active(player,"emerald")!=null);
         var allies = player.getServerWorld().getEntitiesByClass(ServerPlayerEntity.class,
             player.getBoundingBox().expand(8),other -> other != player && other.isAlive()
-                && other.squaredDistanceTo(player)<=64 && other.getHealth()<other.getMaxHealth()
+                && other.squaredDistanceTo(player)<=64 && (other.getHealth()<other.getMaxHealth() || (active(player,"emerald")!=null && other.getAbsorptionAmount()<4))
                 && CombatAllies.allied(player,other));
         allies.sort(java.util.Comparator.comparingDouble(other -> other.getHealth()/other.getMaxHealth()));
         int remaining = Math.min(3,allies.size());
         float budget = amount;
         for (int n=0;n<Math.min(3,allies.size());n++) {
             var ally = allies.get(n);
-            float share = Math.min(ally.getMaxHealth()-ally.getHealth(),budget/remaining--);
+            float capacity = ally.getMaxHealth()-ally.getHealth() + (active(player,"emerald")!=null ? Math.max(0,4-ally.getAbsorptionAmount()) : 0);
+            float share = Math.min(capacity,budget/remaining--);
             if (share<=0) continue;
-            ally.heal(share);
+            healRecipient(ally,share,active(player,"emerald")!=null);
             budget -= share;
             ally.getServerWorld().spawnParticles(ParticleTypes.HAPPY_VILLAGER,
                 ally.getX(),ally.getY()+.8,ally.getZ(),3,.25,.3,.25,.02);
@@ -420,14 +462,20 @@ public final class WeaponFinishers {
     public static float rangedMarkDamage(LivingEntity target,DamageSource source,float amount) {
         if (amount<=0) return amount;
         Mark mark = activeMark(target,source);
-        return mark == null ? amount : amount*(1+mark.bonus());
+        if (mark==null) return amount;
+        var owner = (ServerPlayerEntity)((PersistentProjectileEntity)source.getSource()).getOwner();
+        Evolution state = active(owner,"jade");
+        return amount*(1+mark.bonus()+(state==null?0:Math.min(.25,state.huntHits*.05)));
     }
 
     /** Per-hit armor reduction, never a global target armor debuff. */
     public static float rangedMarkArmor(LivingEntity target,DamageSource source,float armor) {
         if (armor<=0) return armor;
         Mark mark = activeMark(target,source);
-        return mark == null ? armor : armor*(1-mark.penetration());
+        if (mark==null) return armor;
+        var owner = (ServerPlayerEntity)((PersistentProjectileEntity)source.getSource()).getOwner();
+        Evolution state = active(owner,"jade");
+        return armor*(1-Math.min(.70,mark.penetration()+(state==null?0:state.huntHits*.04)));
     }
 
     private static void flameWave(ServerPlayerEntity player,int combo,double resonance) {
@@ -455,5 +503,169 @@ public final class WeaponFinishers {
         var scaled = new SpellPower.Result(power.school(),Math.max(1,power.baseValue())*multiplier,power.criticalChance(),power.criticalDamage());
         var context = new SpellHelper.ImpactContext(1,0,mob.getPos(),scaled,SpellHelper.impactTargetingMode(spell));
         return SpellHelper.performImpacts(player.getServerWorld(),player,mob,player,new SpellInfo(spell,id),context,false);
+    }
+
+    private static void empower(ServerPlayerEntity player,Aspect aspect,int combo) {
+        long now=player.getServer().getTicks();
+        Evolution state=EVOLUTIONS.computeIfAbsent(player.getUuid(),id->new Evolution(player.getWorld().getRegistryKey()));
+        if (!state.dimension.equals(player.getWorld().getRegistryKey())) {
+            state=new Evolution(player.getWorld().getRegistryKey());
+            EVOLUTIONS.put(player.getUuid(),state);
+        }
+        state.families.put(aspect.family(),new Empowerment(now+duration(combo,aspect.resonance()),now+180,aspect.resonance()));
+    }
+
+    private static Evolution active(ServerPlayerEntity player,String family) {
+        if (EVOLUTIONS.isEmpty()) return null;
+        var state=EVOLUTIONS.get(player.getUuid());
+        if (state==null || !player.isAlive() || !state.dimension.equals(player.getWorld().getRegistryKey())) return null;
+        var effect=state.families.get(family);
+        return effect!=null && effect.expires()>player.getServer().getTicks() ? state : null;
+    }
+
+    /** Accepted ordinary melee strike only. No callbacks from secondary damage. */
+    public static void onMeleeHit(ServerPlayerEntity player,LivingEntity target) {
+        if (SpellComboHandler.isComboGainSuppressed() || !(target instanceof MobEntity mob) || !mob.isAlive()
+            || CombatAllies.allied(player,mob)) return;
+        long now=player.getServer().getTicks();
+        Evolution ruby=active(player,"ruby");
+        if (ruby!=null && now>=ruby.stampedeNext) {
+            ruby.stampedeNext=now+10;
+            Empowerment effect=ruby.families.get("ruby");
+            SpellComboHandler.beginComboGainSuppression();
+            try {
+                boolean broken=MobPostureHandler.applySkillPostureDamage(mob,12*effect.resonance(),false);
+                mob.addStatusEffect(new StatusEffectInstance(ModStatusEffects.WAR_CRY,40,0),player);
+                for (MobEntity nearby : enemies(player,mob.getPos(),2.5,4)) {
+                    if (nearby==mob) continue;
+                    MobPostureHandler.applySkillPostureDamage(nearby,6*effect.resonance(),false);
+                    if (broken) nearby.addStatusEffect(new StatusEffectInstance(ModStatusEffects.WAR_CRY,40,0),player);
+                }
+                if (broken) {
+                    long until=Math.min(effect.ceiling(),effect.expires()+20);
+                    ruby.families.put("ruby",new Empowerment(until,effect.ceiling(),effect.resonance()));
+                    player.addStatusEffect(new StatusEffectInstance(ModStatusEffects.RUBY_SURGE,(int)Math.max(1,until-now),1));
+                }
+            } finally { SpellComboHandler.endComboGainSuppression(); }
+        }
+        Evolution diamond=active(player,"diamond");
+        if (diamond!=null && diamond.storedForce>0) {
+            double force=diamond.storedForce;
+            diamond.storedForce=0;
+            SpellComboHandler.beginComboGainSuppression();
+            try {
+                MobPostureHandler.applySkillPostureDamage(mob,force*2,false);
+                mob.damage(player.getDamageSources().playerAttack(player),(float)force);
+            } finally { SpellComboHandler.endComboGainSuppression(); }
+        }
+    }
+
+    /** Store prevented damage only from accepted blocks and parries. */
+    public static void onDefended(ServerPlayerEntity player,DamageSource source,float prevented,boolean parry) {
+        var state=active(player,"diamond");
+        if (state==null || !(source.getAttacker() instanceof LivingEntity attacker)
+            || CombatAllies.allied(player,attacker) || SpellComboHandler.isComboGainSuppressed()
+            || !Float.isFinite(prevented) || prevented<=0) return;
+        double resonance=state.families.get("diamond").resonance();
+        state.storedForce=Math.min(40,state.storedForce+Math.min(20,prevented)*(parry?.75:.35)*resonance);
+    }
+
+    /** Charge on separated successful offensive spell impacts, not each AoE victim. */
+    static void onSpellImpact(ServerPlayerEntity player,LivingEntity target,SpellInfo info) {
+        var state=active(player,"sapphire");
+        if (state==null || !player.hasStatusEffect(ModStatusEffects.MANA_WARD)
+            || !(target instanceof MobEntity) || !target.isAlive() || CombatAllies.allied(player,target)
+            || info==null || isFinisher(info.id()) || !damageOnly(info)) return;
+        long now=player.getServer().getTicks();
+        if (now<state.arcaneNext) return;
+        state.arcaneNext=now+20;
+        if (state.arcaneCharges<3) { state.arcaneCharges++; return; }
+        state.arcaneCharges=0;
+        ECHOES.put(player.getUuid(),new Echo(player.getWorld().getRegistryKey(),target.getUuid(),info.id(),now+1,
+            Math.min(.8,.35*state.families.get("sapphire").resonance())));
+    }
+
+    private static boolean damageOnly(SpellInfo info) {
+        var spell=info.spell();
+        if (spell==null || spell.impact==null || spell.impact.length==0 || spell.impact.length>4) return false;
+        for (var impact : spell.impact) {
+            if (impact==null || impact.action==null || impact.action.damage==null
+                || impact.action.type==null || !impact.action.type.name().equals("DAMAGE")
+                || impact.action.apply_to_caster) return false;
+        }
+        return true;
+    }
+
+    private static void tickEchoes(MinecraftServer server) {
+        var iterator=ECHOES.entrySet().iterator();
+        while(iterator.hasNext()) {
+            var entry=iterator.next();
+            Echo echo=entry.getValue();
+            if (server.getTicks()<echo.executeAt()) continue;
+            iterator.remove();
+            var player=server.getPlayerManager().getPlayer(entry.getKey());
+            if (player==null || !player.isAlive() || !echo.dimension().equals(player.getWorld().getRegistryKey())) continue;
+            var target=player.getServerWorld().getEntity(echo.target());
+            var spell=SpellRegistry.getSpell(echo.spell());
+            if (!(target instanceof MobEntity mob) || !mob.isAlive() || CombatAllies.allied(player,mob)
+                || mob.squaredDistanceTo(player)>1024 || spell==null || !damageOnly(new SpellInfo(spell,echo.spell()))) continue;
+            SpellComboHandler.beginComboGainSuppression();
+            try { spellImpact(player,mob,echo.spell(),echo.strength()); }
+            finally { SpellComboHandler.endComboGainSuppression(); }
+        }
+    }
+
+    private static void healRecipient(ServerPlayerEntity recipient,float amount,boolean overflow) {
+        float missing=Math.max(0,recipient.getMaxHealth()-recipient.getHealth());
+        if (missing>0) recipient.heal(Math.min(missing,amount));
+        if (overflow && amount>missing && recipient.getAbsorptionAmount()<4
+            && !recipient.hasStatusEffect(StatusEffects.ABSORPTION)) {
+            // Short-lived vanilla absorption, never overwrite stronger absorption or stack indefinitely.
+            recipient.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION,60,0));
+            recipient.setAbsorptionAmount(Math.min(4,amount-missing));
+        }
+    }
+
+    public static void onRangedAccepted(ServerPlayerEntity player,LivingEntity target) {
+        Evolution state=active(player,"jade");
+        Mark mark=MARKS.get(player.getUuid());
+        long now=player.getServer().getTicks();
+        if (state==null || mark==null || now>=mark.expires() || now<state.huntNext
+            || !mark.target().equals(target.getUuid()) || CombatAllies.allied(player,target)) return;
+        state.huntNext=now+5;
+        state.huntHits=Math.min(5,state.huntHits+1);
+    }
+
+    public static void onRangedMiss(ServerPlayerEntity player) {
+        Evolution state=active(player,"jade");
+        if (state!=null) state.huntHits=Math.max(0,state.huntHits-2);
+    }
+
+    public static void onKilled(ServerPlayerEntity player,LivingEntity target,DamageSource source) {
+        Evolution state=active(player,"jade");
+        Mark mark=MARKS.get(player.getUuid());
+        if (state==null || mark==null || !mark.target().equals(target.getUuid())
+            || !(source.getSource() instanceof PersistentProjectileEntity)
+            || SpellComboHandler.isComboGainSuppressed() || mark.expires()<=player.getServer().getTicks()) return;
+        MARKS.remove(player.getUuid());
+        state.huntHits/=2;
+        for (MobEntity next : enemies(player,target.getPos(),8,8)) {
+            if (next==target || !player.canSee(next)) continue;
+            MARKS.put(player.getUuid(),new Mark(mark.dimension(),next.getUuid(),mark.expires(),mark.bonus(),mark.penetration()));
+            break;
+        }
+    }
+
+    /** Successful existing CMobs dodge movement; leave one short afterimage at origin. */
+    static void onDodge(ServerPlayerEntity player,Vec3d origin) {
+        Evolution state=active(player,"amethyst");
+        long now=player.getServer().getTicks();
+        if (state==null || now<state.blurNext || SpellComboHandler.isComboGainSuppressed()) return;
+        state.blurNext=now+30;
+        double resonance=state.families.get("amethyst").resonance();
+        PULSES.put(new PulseKey(player.getUuid(),"blur"),new Pulse(player.getWorld().getRegistryKey(),origin,
+            Math.min(now+40,state.families.get("amethyst").expires()),now,10,2.5,
+            Math.min(10,player.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE)*.3*resonance),4));
+        ComboHandler.refreshExisting(player);
     }
 }

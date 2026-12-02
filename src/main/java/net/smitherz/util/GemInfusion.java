@@ -144,6 +144,12 @@ public final class GemInfusion {
     }
     public static String finisher(String family,int tier) {
         if (tier>=5) return switch(family) {
+            case "ruby" -> "Stampede";
+            case "sapphire" -> "Arcane Overload";
+            case "diamond" -> "Juggernaut";
+            case "emerald" -> "Wildgrowth";
+            case "jade" -> "Relentless Hunt";
+            case "amethyst" -> "Blur";
             case "citrine" -> "Thunderstorm";
             case "tanzanite" -> "Avalanche";
             case "topaz" -> "Magma Eruption";

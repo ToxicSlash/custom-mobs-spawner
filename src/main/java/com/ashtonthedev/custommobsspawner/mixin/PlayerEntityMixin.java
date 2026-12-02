@@ -69,6 +69,7 @@ public abstract class PlayerEntityMixin {
         if ((Object) this instanceof ServerPlayerEntity player
                 && MeleeAttackContext.finish(player, target) && target instanceof LivingEntity) {
             CustomSkillRegistry.markSuccessfulPlayerAttack(player);
+            com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onMeleeHit(player,(LivingEntity)target);
             CustomSkillRegistry.runAttack(player, target);
         }
     }
