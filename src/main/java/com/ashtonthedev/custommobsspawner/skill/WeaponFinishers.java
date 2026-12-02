@@ -62,7 +62,7 @@ public final class WeaponFinishers {
         Evolution(RegistryKey<World> dimension) { this.dimension=dimension; }
     }
     private record Echo(RegistryKey<World> dimension,UUID target,Identifier spell,long executeAt,double strength) {}
-    private static final Identifier LIGHTNING = new Identifier("cmobs","static_beam");
+    private static final Identifier LIGHTNING = new Identifier("cmobs","gem_storm_impact");
     private static final Identifier FLAME = new Identifier("cmobs","gem_flame_wave");
     private static final Identifier FROST = new Identifier("cmobs","gem_glacial_shatter");
     private record Mark(RegistryKey<World> dimension, UUID target, long expires, float bonus, float penetration) {}
@@ -351,10 +351,14 @@ public final class WeaponFinishers {
     private static void overload(ServerPlayerEntity player,int combo,double resonance,boolean evolved) {
         int steps = Math.min(15,Math.max(0,combo));
         long now = player.getServer().getTicks();
-        PULSES.put(new PulseKey(player.getUuid(),"citrine"),new Pulse(player.getWorld().getRegistryKey(),null,
-            now+duration(combo,resonance),now,evolved?Math.max(10,18-steps/3):20,
-            4+steps*.1+(evolved?1.5:0),Math.min(1.6,.65+steps*.035),
-            Math.min(evolved?8:5,1+(int)Math.floor((1+steps/6.0)*resonance)+(evolved?2:0))));
+        // Same family cannot run two separate storms; Tier V replaces the Tier III pulse.
+        PULSES.remove(new PulseKey(player.getUuid(),evolved?"citrine":"thunderstorm"));
+        PULSES.put(new PulseKey(player.getUuid(),evolved?"thunderstorm":"citrine"),
+            new Pulse(player.getWorld().getRegistryKey(),null,
+                now+duration(combo,resonance),now,evolved?Math.max(10,18-steps/3-(int)((resonance-1)*3)):20,
+                Math.min(9,4+steps*.1+(evolved?1.5:0)+(resonance-1)),
+                Math.min(1.8,(.65+steps*.035)*(1+(resonance-1)*.25)),
+                Math.min(evolved?8:6,2+(int)Math.floor((1+steps/6.0)*resonance)+(evolved?2:0))));
     }
 
     private static void magmaEruption(ServerPlayerEntity player,int combo,double resonance) {
@@ -396,17 +400,9 @@ public final class WeaponFinishers {
             try {
                 var targets = enemies(player,center,pulse.radius(),pulse.targets());
                 if (entry.getKey().family().equals("citrine")) {
-                    Vec3d from = player.getEyePos();
-                    for (MobEntity mob : targets) {
-                        Vec3d to = mob.getPos().add(0,mob.getHeight()*.6,0);
-                        for (int point=1;point<=5;point++) {
-                            Vec3d pos = from.lerp(to,point/5.0);
-                            world.spawnParticles(ParticleTypes.ELECTRIC_SPARK,pos.x,pos.y,pos.z,1,.03,.03,.03,0);
-                        }
-                        spellImpact(player,mob,LIGHTNING,pulse.strength());
-                        if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,25,0),player);
-                        from = to;
-                    }
+                    radialOverload(player,pulse,targets);
+                } else if (entry.getKey().family().equals("thunderstorm")) {
+                    thunderstorm(player,pulse,targets);
                 } else if (entry.getKey().family().equals("topaz")) {
                     boolean hit = false;
                     for (MobEntity mob : targets) {
@@ -427,6 +423,79 @@ public final class WeaponFinishers {
             } finally { SpellComboHandler.endComboGainSuppression(); }
             entry.setValue(new Pulse(pulse.dimension(),pulse.center(),pulse.expires(),now+pulse.interval(),pulse.interval(),pulse.radius(),pulse.strength(),pulse.targets()));
         }
+    }
+
+
+    /** Tier III: a radial shock pulse, not the passive's target-to-target beam. */
+    private static void radialOverload(ServerPlayerEntity player,Pulse pulse,List<MobEntity> targets) {
+        ServerWorld world=player.getServerWorld();
+        Vec3d center=player.getPos();
+        // Two concentric rings, a bounded number of particle packets per pulse.
+        for (int i=0;i<12;i++) {
+            double angle=i*Math.PI/6;
+            double radius=(i%2==0 ? .48 : .95)*pulse.radius();
+            world.spawnParticles(ParticleTypes.ELECTRIC_SPARK,center.x+Math.cos(angle)*radius,
+                center.y+.45,center.z+Math.sin(angle)*radius,2,.15,.1,.15,.06);
+        }
+        for (MobEntity mob:targets) {
+            if (!mob.isAlive()) continue;
+            spellImpact(player,mob,LIGHTNING,pulse.strength());
+            if (mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,25,0),player);
+        }
+        world.playSound(null,player.getX(),player.getY(),player.getZ(),net.minecraft.sound.SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,
+            net.minecraft.sound.SoundCategory.PLAYERS,.4f,.65f);
+    }
+
+    /** Tier V: mobile smoke cloud and vertical spell lightning. No vanilla lightning
+     * entities, ignition, mob conversion, extra strikes, or global sky flashes. */
+    private static void thunderstorm(ServerPlayerEntity player,Pulse pulse,List<MobEntity> targets) {
+        ServerWorld world=player.getServerWorld();
+        Vec3d center=player.getPos();
+        // Emit even with no hostile targets: the storm visibly follows its owner.
+        world.spawnParticles(ParticleTypes.LARGE_SMOKE,center.x,center.y+1.1,center.z,9,.9,.55,.9,.025);
+        world.spawnParticles(ParticleTypes.SMOKE,center.x,center.y+.65,center.z,10,1.25,.45,1.25,.025);
+        world.spawnParticles(ParticleTypes.ELECTRIC_SPARK,center.x,center.y+1.15,center.z,5,1.1,.55,1.1,.04);
+
+        // The existing target budget includes both vertical strikes and chain hits.
+        // At most one strike per target per pulse, with chains restricted to local neighbours.
+        int primaryLimit=Math.min(4,Math.max(1,(pulse.targets()+1)/2));
+        var hit=new java.util.HashSet<UUID>();
+        int primary=0;
+        for (MobEntity mob:targets) {
+            if (primary>=primaryLimit || hit.size()>=pulse.targets()) break;
+            if (!mob.isAlive() || !hit.add(mob.getUuid())) continue;
+            primary++;
+            Vec3d at=mob.getPos().add(0,mob.getHeight()*.55,0);
+            // Jagged bright particle bolt from above. Spell Engine owns the actual damage.
+            Vec3d top=at.add(0,Math.min(5,3+pulse.radius()*.2),0);
+            for(int i=0;i<=6;i++) {
+                Vec3d pos=top.lerp(at,i/6.0);
+                double jitter=(i==0||i==6)?0:.14;
+                world.spawnParticles(ParticleTypes.ELECTRIC_SPARK,pos.x,pos.y,pos.z,3,jitter,.09,jitter,.015);
+            }
+            world.spawnParticles(ParticleTypes.FLASH,at.x,at.y,at.z,1,0,0,0,0);
+            spellImpact(player,mob,LIGHTNING,pulse.strength());
+            if(mob.isAlive()) mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,25,0),player);
+            if(hit.size()>=pulse.targets()) continue;
+            MobEntity chain=null;
+            double best=3.5*3.5;
+            for(MobEntity other:targets) {
+                if(!other.isAlive() || hit.contains(other.getUuid())) continue;
+                double distance=mob.squaredDistanceTo(other);
+                if(distance<best){best=distance;chain=other;}
+            }
+            if(chain!=null && hit.add(chain.getUuid())) {
+                Vec3d end=chain.getPos().add(0,chain.getHeight()*.55,0);
+                for(int i=1;i<=4;i++) {
+                    Vec3d pos=at.lerp(end,i/4.0);
+                    world.spawnParticles(ParticleTypes.ELECTRIC_SPARK,pos.x,pos.y,pos.z,2,.05,.05,.05,.02);
+                }
+                spellImpact(player,chain,LIGHTNING,pulse.strength()*.65);
+                if(chain.isAlive()) chain.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS,25,0),player);
+            }
+        }
+        if(primary>0) world.playSound(null,player.getX(),player.getY(),player.getZ(),
+            net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT,net.minecraft.sound.SoundCategory.PLAYERS,.35f,1.15f);
     }
 
     private static void deadeye(ServerPlayerEntity player,int combo,double resonance) {
@@ -465,7 +534,7 @@ public final class WeaponFinishers {
         if (mark==null) return amount;
         var owner = (ServerPlayerEntity)((PersistentProjectileEntity)source.getSource()).getOwner();
         Evolution state = active(owner,"jade");
-        return amount*(1+mark.bonus()+(state==null?0:Math.min(.25,state.huntHits*.05)));
+        return amount*(1+mark.bonus()+(state==null?0f:Math.min(.25f,state.huntHits*.05f)));
     }
 
     /** Per-hit armor reduction, never a global target armor debuff. */
@@ -475,7 +544,7 @@ public final class WeaponFinishers {
         if (mark==null) return armor;
         var owner = (ServerPlayerEntity)((PersistentProjectileEntity)source.getSource()).getOwner();
         Evolution state = active(owner,"jade");
-        return armor*(1-Math.min(.70,mark.penetration()+(state==null?0:state.huntHits*.04)));
+        return armor*(1-Math.min(.70f,mark.penetration()+(state==null?0f:state.huntHits*.04f)));
     }
 
     private static void flameWave(ServerPlayerEntity player,int combo,double resonance) {

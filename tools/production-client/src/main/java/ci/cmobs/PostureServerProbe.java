@@ -471,6 +471,14 @@ public final class PostureServerProbe implements ModInitializer {
                     if (evolved == null || ((Map<?,?>)getField(evolved.getClass(),"families",evolved)).size()!=4)
                         throw new IllegalStateException("Tier V family release state missing");
                     if (pulses.size()!=2) throw new IllegalStateException("Expected one Citrine and one Amethyst pulse: "+pulses.size());
+                    boolean thunderstorm=false,overload=false;
+                    for (Object key:pulses.keySet()) {
+                        String family=(String)getField(key.getClass(),"family",key);
+                        thunderstorm |= family.equals("thunderstorm");
+                        overload |= family.equals("citrine");
+                    }
+                    if(!thunderstorm || overload) throw new IllegalStateException("Tier V Citrine must replace radial overload with thunderstorm");
+                    System.out.println("CMOBS_THUNDERSTORM_RELEASE_OK");
                     player.removeStatusEffect(surge);
                     player.removeStatusEffect(ward);
                     Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");
