@@ -134,4 +134,12 @@ public final class GemInfusion {
             default -> "";
         };
     }
+    public static String finisher(String family) {
+        return switch(family) {
+            case "ruby" -> "War Cry"; case "sapphire" -> "Arcane Surge"; case "diamond" -> "Bulwark";
+            case "emerald" -> "Bloom"; case "citrine" -> "Overload"; case "tanzanite" -> "Glacial Shatter";
+            case "jade" -> "Deadeye"; case "amethyst" -> "Afterimage"; case "topaz" -> "Flame Wave";
+            default -> "";
+        };
+    }
 }

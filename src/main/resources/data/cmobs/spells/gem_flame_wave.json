@@ -1,0 +1,39 @@
+{
+  "school": "FIRE",
+  "range": 8,
+  "learn": {
+    "tier": 0
+  },
+  "cast": {
+    "duration": 0
+  },
+  "release": {
+    "target": {
+      "type": "SELF"
+    }
+  },
+  "impact": [
+    {
+      "action": {
+        "type": "DAMAGE",
+        "damage": {
+          "spell_power_coefficient": 0.8
+        }
+      },
+      "particles": [
+        {
+          "particle_id": "minecraft:flame",
+          "shape": "SPHERE",
+          "origin": "CENTER",
+          "count": 6,
+          "min_speed": 0.04,
+          "max_speed": 0.12
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "exhaust": 0,
+    "cooldown_duration": 0
+  }
+}

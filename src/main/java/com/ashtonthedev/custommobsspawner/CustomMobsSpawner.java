@@ -83,8 +83,11 @@ public class CustomMobsSpawner implements ModInitializer {
             PlayerParryHandler.invalidatePostureSync(handler.player.getUuid());
             ComboHandler.syncCurrent(handler.player);
         });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server ->
+                com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.stopped());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID uuid = handler.player.getUuid();
+            com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.disconnected(uuid);
             PlayerParryHandler.invalidatePostureSync(uuid);
             ComboHandler.clearPlayer(uuid);
             SpellComboHandler.clearPlayer(uuid);

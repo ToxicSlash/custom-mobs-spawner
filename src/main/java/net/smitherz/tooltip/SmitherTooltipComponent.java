@@ -113,6 +113,7 @@ public class SmitherTooltipComponent implements TooltipComponent {
                 }
                 if (socket.rank() == 0) {
                     list.add(Text.literal("  " + net.smitherz.util.GemInfusion.passive(family) + " (Passive)").formatted(Formatting.YELLOW));
+                    if (identity.tier() >= 3) list.add(Text.literal("  " + net.smitherz.util.GemInfusion.finisher(family) + " (Finisher)").formatted(Formatting.GOLD));
                 } else {
                     list.add(Text.literal("  +" + ItemStack.MODIFIER_FORMAT.format(socket.weight()*100) + "% resonance").formatted(Formatting.GREEN));
                 }

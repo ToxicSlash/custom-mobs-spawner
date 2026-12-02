@@ -46,6 +46,7 @@ public abstract class LivingEntityMixin {
     @ModifyVariable(method = "damage", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private float customMobsSpawner$applyMobStaggerDamageBonus(float amount, DamageSource source) {
         amount = customMobsSpawner$applySpellRageDamageBonus(amount, source);
+        amount = com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.rangedMarkDamage((LivingEntity)(Object)this,source,amount);
         if ((Object) this instanceof LivingEntity livingEntity) {
             amount = MobPostureHandler.modifyIncomingDamage(livingEntity, source, amount);
         }
