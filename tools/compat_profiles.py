@@ -70,7 +70,6 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
             raise RuntimeError(f"Profile {name}: ambiguous installed provider {mid}: " + ", ".join(p.name for p in matches))
         jar = matches[0]
         actual = provides(jar)
-        overlap = actual & (seen - BUILTIN)
         # A nested dependency may also be supplied by Fabric's jar-in-jar
         # resolver. Never stage a second top-level provider of the same mod.
         if metadata(jar)["id"] in seen:
