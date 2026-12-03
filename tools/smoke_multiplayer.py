@@ -21,7 +21,7 @@ from prepare_ci import metadata, sha
 def main():
     evidence = OUT / "multiplayer"
     evidence.mkdir(parents=True, exist_ok=True)
-    chosen = resolve(extra=("bettercombat", "amethyst_imbuement"), client=True)
+    chosen = resolve(extra=("bettercombat", "amethyst_imbuement"), client=True, paired=True)
     (evidence/"runtime.json").write_text(json.dumps({p.name:sha(p) for p in chosen},indent=2))
     with tempfile.TemporaryDirectory(prefix="cmobs-mp-", dir=os.environ["RUNNER_TEMP"], ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)

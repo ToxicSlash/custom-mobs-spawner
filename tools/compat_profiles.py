@@ -21,7 +21,7 @@ COMBAT = frozenset({
     "pehkui", "more_rpg_classes", "simplyskills", "rpgmana", "spell_engine",
     "spell_power", "archers", "archers_expansion", "paladins", "rogues",
     "wizards", "mcdw", "tiered", "trinkets", "tconstruct", "ftbteams",
-    "l2hostility", "amethyst_imbuement", "modernfix",
+    "l2hostility", "amethyst_imbuement", "modernfix", "libz",
     "particle_core", "sodium", "leawind_third_person",
 })
 PROFILES = {"ai": AI, "combat": COMBAT}
@@ -114,8 +114,41 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
     report={"profile":name,"roots":sorted(PROFILES[name]),"mods":chosen,
             "optional_present":sorted(optional_present),"optional_missing":sorted(optional_missing),
             "configs":"clean-default","installed_artifacts":True}
+    for entry in chosen:
+        print("CMOBS_COMPAT_PROVIDER", name, entry["id"], entry["version"], entry["environment"], entry["file"], flush=True)
     print("CMOBS_COMPAT_PROFILE_STAGED", name,len(chosen),flush=True)
     return report
+
+def paired_combat_runtime(paths, metadata, ids_in):
+    """Keep full client-title coverage; isolate a verified server-side dependency
+    defect for the paired gameplay suite, never alter installed jars."""
+    by_id = {metadata(p)["id"]: p for p in paths}
+    limit = by_id.get("armordamagelimit")
+    if limit is None:
+        raise RuntimeError("Combat profile is missing required armordamagelimit")
+    if "forgeconfigscreens" not in metadata(limit).get("depends", {}):
+        # A future provider may remove the incompatible dependency. Do not
+        # silently retain the workaround; test the full set in that case.
+        return paths
+    # The installed dependency chain failed Fabric resolution on dedicated
+    # server because Forge Config Screens requires client-only Mod Menu.
+    # Keep both clients and the server on the same reduced gameplay scope.
+    excluded = {"armordamagelimit", "forgeconfigscreens"}
+    kept = [p for p in paths if metadata(p)["id"] not in excluded]
+    removed = [p for p in paths if metadata(p)["id"] in excluded]
+    for side in ("client", "server"):
+        active = [p for p in kept if side == "client" or metadata(p).get("environment") != "client"]
+        available = set(BUILTIN)
+        required = set()
+        for p in active:
+            available.update(ids_in(p))
+            required.update(metadata(p).get("depends", {}))
+        if required - available:
+            raise RuntimeError(f"Reduced paired combat {side} missing dependencies: {sorted(required-available)}")
+    print("CMOBS_COMBAT_DEDICATED_COMPAT_DEFERRED", ", ".join(p.name for p in removed),
+          "Forge Config Screens requires client-only Mod Menu; full dedicated compatibility remains unverified",
+          flush=True)
+    return kept
 
 def load_export(root,name,sha,metadata):
     manifest=root/"profile-manifest.json"

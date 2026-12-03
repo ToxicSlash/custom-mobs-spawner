@@ -241,6 +241,9 @@ def main():
                 (OUT/"weapon-family-inventory.json").write_text(json.dumps(inventory,indent=2),encoding="utf-8")
                 for mod,paths in inventory.items():
                     print("CMOBS_WEAPON_FAMILY_INVENTORY",mod,len(paths),flush=True)
+                    for path in paths:
+                        if "/weapon_attributes/" in path:
+                            print("CMOBS_WEAPON_ATTRIBUTE_RESOURCE",mod,path,flush=True)
     (OUT / "dependency-manifest.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     if exporting:

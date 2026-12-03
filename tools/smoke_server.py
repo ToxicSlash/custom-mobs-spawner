@@ -20,7 +20,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_ci import ROOT, OUT, discover, metadata, sha
-from compat_profiles import selected, load_export
+from compat_profiles import selected, load_export, paired_combat_runtime
 
 def choose(paths, label):
     if not paths:
@@ -73,7 +73,7 @@ def pinned_modernfix():
     print("CMOBS_MODERNFIX_BASELINE",target.name,sha(target),flush=True)
     return target
 
-def resolve(extra=(), client=False):
+def resolve(extra=(), client=False, paired=False):
     built = choose([p for p in (ROOT / "build/libs").glob("*.jar")
                     if not p.name.endswith(("-sources.jar", "-dev.jar")) and metadata(p).get("id") == "cmobs"], "built cmobs")
     profile=selected()
@@ -81,6 +81,8 @@ def resolve(extra=(), client=False):
         paths=load_export(ROOT/"ci-desktop",profile,sha,metadata)
         # All named roots and their closure were resolved from the live pack.
         # No mix with compile-only jars or arbitrary updated downloads.
+        if paired and profile == "combat":
+            paths = paired_combat_runtime(paths, metadata, provided)
         chosen=[built]+[p for p in paths if client or metadata(p).get("environment")!="client"]
         available=set().union(*(provided(p) for p in chosen)) | {"minecraft","java","fabricloader"}
         required=set(extra) | set().union(*(set(metadata(p).get("depends",{})) for p in chosen))

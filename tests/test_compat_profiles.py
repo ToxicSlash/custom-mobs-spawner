@@ -95,6 +95,21 @@ class Profiles(unittest.TestCase):
                 duplicate=jar(root/"other","shield_api",version="2")
                 with self.assertRaisesRegex(RuntimeError,"ambiguous installed provider shield_api"):
                     cp.stage("combat",records([bundle,shield,duplicate,dependency]),set(),root/"profile-jars",metadata,sha,ids)
+    def test_paired_combat_only_defers_known_server_chain(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            limit=jar(root,"armordamagelimit",depends={"forgeconfigscreens":"*"})
+            screens=jar(root,"forgeconfigscreens",depends={"modmenu":"*"})
+            menu=jar(root,"modmenu",environment="client")
+            core=jar(root,"core")
+            paths=[limit,screens,menu,core]
+            self.assertEqual(cp.paired_combat_runtime(paths,metadata,ids),[menu,core])
+            self.assertEqual(paths,[limit,screens,menu,core])
+            required=jar(root,"required",depends={"armordamagelimit":"*"})
+            with self.assertRaisesRegex(RuntimeError,"missing dependencies"):
+                cp.paired_combat_runtime(paths+[required],metadata,ids)
+            fixed=jar(root,"armordamagelimit")
+            self.assertEqual(cp.paired_combat_runtime([fixed,core],metadata,ids),[fixed,core])
     def test_scope(self):
         self.assertTrue({"mob-ai-tweaks","immersive_optimization","mobtimizations","servercore"}<=cp.AI)
         self.assertTrue({"archers","rogues","mcdw","ftbteams","extraspellattributes"}<=cp.COMBAT)
