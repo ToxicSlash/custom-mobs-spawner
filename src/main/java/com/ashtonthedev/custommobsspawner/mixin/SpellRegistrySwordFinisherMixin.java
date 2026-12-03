@@ -23,6 +23,8 @@ public class SpellRegistrySwordFinisherMixin {
     private static final Identifier CLAYMORE_FINISHER = new Identifier("cmobs", "claymore_finisher");
     private static final Identifier DAGGER_FINISHER = new Identifier("cmobs", "dagger_finisher");
     private static final TagKey<Item> KNIVES_TAG = TagKey.of(RegistryKeys.ITEM, new Identifier("cmobs", "knives"));
+    private static final TagKey<Item> SWORDS_TAG = TagKey.of(RegistryKeys.ITEM, new Identifier("cmobs", "swords"));
+    private static final TagKey<Item> CLAYMORES_TAG = TagKey.of(RegistryKeys.ITEM, new Identifier("cmobs", "claymores"));
     private static final Set<Identifier> VANILLA_SWORDS = Set.of(
             new Identifier("minecraft", "wooden_sword"),
             new Identifier("minecraft", "stone_sword"),
@@ -82,14 +84,15 @@ public class SpellRegistrySwordFinisherMixin {
     }
 
     private static Identifier finisherForItem(Identifier itemId) {
-        if (VANILLA_SWORDS.contains(itemId)) {
-            return SWORD_FINISHER;
-        }
-        if (CLAYMORES.contains(itemId)) {
-            return CLAYMORE_FINISHER;
-        }
+        // Specific families take precedence over a broad sword tag.
         if (KNIFE_FALLBACKS.contains(itemId) || itemInTag(itemId, KNIVES_TAG)) {
             return DAGGER_FINISHER;
+        }
+        if (CLAYMORES.contains(itemId) || itemInTag(itemId, CLAYMORES_TAG)) {
+            return CLAYMORE_FINISHER;
+        }
+        if (VANILLA_SWORDS.contains(itemId) || itemInTag(itemId, SWORDS_TAG)) {
+            return SWORD_FINISHER;
         }
         return null;
     }

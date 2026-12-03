@@ -516,6 +516,45 @@ def main():
 
 
 
+            # The user wants representative basic weapons, not every weapon mod.
+            # Only the explicit combat profile has these installed providers.
+            if os.environ.get("CMOBS_PROFILE") == "combat":
+                try:
+                    cmd("tp CMobsA 0 -60 0 0 0")
+                    cmd("execute at CMobsA run summon minecraft:sheep ~ ~ ~2 {Tags:[\"cmobs_ci_weapon_target\"],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b,Health:200f,Attributes:[{Name:\"minecraft:generic.max_health\",Base:200d}]}")
+                    selector="@e[tag=cmobs_ci_weapon_target,limit=1]"
+                    for item in ("minecraft:iron_sword","paladins:iron_claymore","rogues:netherite_dagger","mcdw:dagger_fangs_of_frost"):
+                        # Shared cooldown is 240 server ticks; allow real elapsed time.
+                        time.sleep(13)
+                        cmd("tp CMobsA 0 -60 0 0 0")
+                        cmd(f"tp {selector} 0 -60 2")
+                        cmd(f"data merge entity {selector} {{Health:200f}}")
+                        cmd(f"item replace entity CMobsA weapon.mainhand with {item}")
+                        time.sleep(.5)
+                        for hit in range(5):
+                            cmd(f"cmobs_ci_skill CMobsA {selector} weaponhit")
+                            wait_log(r"CMOBS_WEAPON_HIT_OK "+re.escape(item)+r" "+str(hit+1)+r" "+str(hit+1),30)
+                            if hit<4: time.sleep(1.05)
+                        cmd(f"cmobs_ci_skill CMobsA {selector} weaponrelease")
+                        wait_log(r"CMOBS_WEAPON_RELEASE_OK "+re.escape(item),30)
+                        time.sleep(1.3)
+                        cmd(f"cmobs_ci_skill CMobsA {selector} weaponreleased")
+                        wait_log(r"CMOBS_WEAPON_COMPLETED_OK "+re.escape(item),30)
+                        # A fresh same-type stack must clear any newly earned momentum.
+                        time.sleep(1.1)
+                        cmd("tp CMobsA 0 -60 0 0 0")
+                        cmd(f"tp {selector} 0 -60 2")
+                        cmd(f"cmobs_ci_skill CMobsA {selector} weaponhit")
+                        wait_log(r"CMOBS_WEAPON_HIT_OK "+re.escape(item),30)
+                        cmd(f"item replace entity CMobsA weapon.mainhand with {item}{{CMobsCISwap:1b}}")
+                        time.sleep(.4)
+                        cmd(f"cmobs_ci_skill CMobsA {selector} weaponswap")
+                        wait_log(r"CMOBS_WEAPON_SWAP_OK "+re.escape(item),30)
+                    cmd(f"kill {selector}")
+                    print("CMOBS_REPRESENTATIVE_WEAPONS_OK")
+                except (RuntimeError,AssertionError) as exc:
+                    integration_errors.append("Representative weapons: "+str(exc))
+
             (coord / "phase.txt").write_text("stop")
             for proc in processes[1:]:
                 if proc.wait(timeout=45):

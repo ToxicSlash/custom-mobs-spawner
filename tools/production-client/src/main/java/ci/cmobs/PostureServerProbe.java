@@ -125,6 +125,65 @@ public final class PostureServerProbe implements ModInitializer {
                         .invoke(null, player, new Identifier("cmobs_ci_mp", "spell_test"), List.of(living));
                 case "wrongspell" -> registry.getMethod("runSpellCast", ServerPlayerEntity.class, Identifier.class, List.class)
                         .invoke(null, player, new Identifier("cmobs_ci_mp", "wrong_spell"), List.of(living));
+                case "weaponhit", "weaponrelease", "weaponreleased", "weaponswap" -> {
+                    ItemStack held=player.getMainHandStack();
+                    Identifier itemId=Registries.ITEM.getId(held.getItem());
+                    String family, effectId;
+                    int threshold;
+                    if (held.isIn(net.minecraft.registry.tag.TagKey.of(net.minecraft.registry.RegistryKeys.ITEM,new Identifier("cmobs","knives")))) {
+                        family="dagger";effectId="precision";threshold=5;
+                    } else if (held.isIn(net.minecraft.registry.tag.TagKey.of(net.minecraft.registry.RegistryKeys.ITEM,new Identifier("cmobs","claymores")))) {
+                        family="claymore";effectId="momentum";threshold=3;
+                    } else if (held.isIn(net.minecraft.registry.tag.TagKey.of(net.minecraft.registry.RegistryKeys.ITEM,new Identifier("cmobs","swords")))) {
+                        family="sword";effectId="flow";threshold=5;
+                    } else throw new IllegalStateException("Weapon missing family tag: "+itemId);
+                    Identifier spell=new Identifier("cmobs",family+"_finisher");
+                    StatusEffect effect=Registries.STATUS_EFFECT.get(new Identifier("cmobs",effectId));
+                    Class<?> combo=Class.forName(PREFIX+"combat.ComboHandler");
+                    Method get=combo.getMethod("getCombo",ServerPlayerEntity.class);
+                    Method ready=registry.getMethod("canAttemptSpellCast",ServerPlayerEntity.class,Identifier.class);
+                    if(action.equals("weaponhit")) {
+                        int before=(int)get.invoke(null,player);
+                        var previous=player.getStatusEffect(effect);
+                        int stacks=previous==null?0:previous.getAmplifier()+1;
+                        float hp=living.getHealth();
+                        player.attack(living);
+                        if(living.getHealth()>=hp) throw new IllegalStateException("Representative weapon did not deal damage "+itemId);
+                        int after=(int)get.invoke(null,player);
+                        var current=player.getStatusEffect(effect);
+                        if(after!=before+1 || current==null || current.getAmplifier()+1!=Math.min(10,stacks+1))
+                            throw new IllegalStateException("Weapon combo/passive mismatch "+itemId+" "+before+" -> "+after);
+                        System.out.println("CMOBS_WEAPON_HIT_OK "+itemId+" "+after+" "+(current.getAmplifier()+1));
+                    } else if(action.equals("weaponrelease")) {
+                        var current=player.getStatusEffect(effect);
+                        if(current==null || current.getAmplifier()+1<threshold || !(boolean)ready.invoke(null,player,spell))
+                            throw new IllegalStateException("Weapon finisher unavailable after real hits "+itemId);
+                        Class<?> spellRegistry=Class.forName("net.spell_engine.internals.SpellRegistry");
+                        Object container=spellRegistry.getMethod("containerForItem",Identifier.class).invoke(null,itemId);
+                        if(container==null || !((List<?>)container.getClass().getField("spell_ids").get(container)).contains(spell.toString()))
+                            throw new IllegalStateException("Missing finisher spell container "+itemId);
+                        Class<?> helper=Class.forName("net.spell_engine.internals.SpellHelper");
+                        Class<?> actionClass=Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
+                        Object release=java.util.Arrays.stream(actionClass.getEnumConstants()).filter(v->v.toString().equals("RELEASE")).findFirst().orElseThrow();
+                        helper.getMethod("performSpell",net.minecraft.world.World.class,PlayerEntity.class,Identifier.class,List.class,actionClass,float.class)
+                            .invoke(null,player.getWorld(),player,spell,List.of(player),release,1f);
+                        if((int)get.invoke(null,player)!=0) throw new IllegalStateException("Weapon finisher did not consume combo "+itemId);
+                        if((boolean)ready.invoke(null,player,spell)) throw new IllegalStateException("Weapon finisher shared cooldown not applied "+itemId);
+                        System.out.println("CMOBS_WEAPON_RELEASE_OK "+itemId);
+                    } else if(action.equals("weaponreleased")) {
+                        Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                        if(((Map<?,?>)getField(finishers,"PENDING",null)).containsKey(player.getUuid())
+                            || (int)get.invoke(null,player)!=0)
+                            throw new IllegalStateException("Weapon finisher pending or regenerated combo "+itemId);
+                        if(family.equals("dagger") && !player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","elusion"))))
+                            throw new IllegalStateException("Dagger finisher body missing Elusion");
+                        System.out.println("CMOBS_WEAPON_COMPLETED_OK "+itemId);
+                    } else {
+                        if((int)get.invoke(null,player)!=0 || player.hasStatusEffect(effect))
+                            throw new IllegalStateException("Same-item stack swap retained combo or passive "+itemId);
+                        System.out.println("CMOBS_WEAPON_SWAP_OK "+itemId);
+                    }
+                }
                 case "combohit" -> {
                     Class<?> combo = Class.forName(PREFIX + "combat.ComboHandler");
                     Method get = combo.getMethod("getCombo", ServerPlayerEntity.class);

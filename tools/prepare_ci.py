@@ -227,6 +227,20 @@ def main():
             required = set(json.loads((ROOT/"src/main/resources/fabric.mod.json").read_text())["depends"]) | {"botania","trinkets","rpgmana"}
             manifest = stage(profile,installed,required,OUT/"profile-jars",metadata,sha,ids_in)
             (OUT/"profile-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+            if profile=="combat":
+                # Read actual installed weapon metadata to guide future family tags,
+                # without staging unrelated weapon or monster mods.
+                inventory={}
+                for entry in manifest["mods"]:
+                    if entry["id"] not in {"rogues","paladins","archers","archers_expansion","wizards","mcdw"}:
+                        continue
+                    with zipfile.ZipFile(OUT/"profile-jars"/entry["file"]) as z:
+                        inventory[entry["id"]]=sorted(n for n in z.namelist()
+                            if n.startswith("data/") and n.endswith(".json")
+                            and ("/weapon_attributes/" in n or "/tags/items/" in n))
+                (OUT/"weapon-family-inventory.json").write_text(json.dumps(inventory,indent=2),encoding="utf-8")
+                for mod,paths in inventory.items():
+                    print("CMOBS_WEAPON_FAMILY_INVENTORY",mod,len(paths),flush=True)
     (OUT / "dependency-manifest.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     if exporting:

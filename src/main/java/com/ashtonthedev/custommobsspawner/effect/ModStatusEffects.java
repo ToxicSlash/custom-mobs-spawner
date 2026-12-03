@@ -16,7 +16,6 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffectCategory;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Item;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
@@ -81,7 +80,7 @@ public final class ModStatusEffects {
     private static final int COMBUSTION_SMOKE_PARTICLES = 2;
     private static final Map<UUID, HeldWeapon> LAST_MAINHAND_STACKS = new ConcurrentHashMap<>();
 
-    private record HeldWeapon(Item item, int count) {}
+    private record HeldWeapon(ItemStack stack, int count) {}
 
     public static final TagKey<StatusEffect> WEAPON_COMBO_STATUS_EFFECTS = TagKey.of(
             RegistryKeys.STATUS_EFFECT,
@@ -411,14 +410,14 @@ public final class ModStatusEffects {
 
     private static void tickWeaponComboStatusEffects(ServerPlayerEntity player) {
         ItemStack current = player.getMainHandStack();
-        Item item = current.isEmpty() ? null : current.getItem();
-        int count = current.isEmpty() ? 0 : current.getCount();
+        ItemStack stack = current.isEmpty() ? ItemStack.EMPTY : current;
+        int count = stack.getCount();
         UUID uuid = player.getUuid();
         HeldWeapon previous = LAST_MAINHAND_STACKS.get(uuid);
-        // Original comparison was item identity/count only, not NBT or durability.
-        // Avoid a full stack/NBT copy every tick; allocate only when the key changes.
-        if (previous != null && previous.item() == item && previous.count() == count) return;
-        LAST_MAINHAND_STACKS.put(uuid, new HeldWeapon(item, count));
+        // Identity of the held stack, not just its item type. Durability/NBT
+        // mutation in place does not reset the combo; a different weapon does.
+        if (previous != null && previous.stack() == stack && previous.count() == count) return;
+        LAST_MAINHAND_STACKS.put(uuid, new HeldWeapon(stack, count));
         if (previous != null) {
             clearWeaponComboStatusEffects(player);
             ComboHandler.reset(player);
