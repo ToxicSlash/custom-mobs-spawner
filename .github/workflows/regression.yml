@@ -179,7 +179,7 @@ jobs:
       group: cmobs-desktop-${{ github.ref }}
       cancel-in-progress: false
     needs: [visual, background]
-    if: ${{ !cancelled() && inputs.suite != 'build' && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && needs.background.outputs.build_ok == 'success' }}
+    if: ${{ !cancelled() && inputs.suite != 'build' && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && needs.visual.result == 'success' && needs.background.outputs.build_ok == 'success' }}
     runs-on: [self-hosted, Windows, "${{ vars.ADADV_VISUAL_RUNNER_LABEL || 'visual-test' }}"]
     timeout-minutes: 35
     defaults:

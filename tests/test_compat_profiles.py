@@ -51,6 +51,30 @@ class Profiles(unittest.TestCase):
                 b=jar(root/"other","ai_root",version="2")
                 with self.assertRaisesRegex(RuntimeError,"ambiguous installed provider"):
                     cp.stage("ai",[(a,metadata(a)),(b,metadata(b))],set(),root/"profile-jars",metadata,sha,ids)
+    def test_optional_visual_root_and_required_dependency(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            core=jar(root,"combat_root")
+            visual=jar(root,"mobhealthbar",environment="client",depends={"visual_dep":"*"})
+            dependency=jar(root,"visual_dep")
+            records=lambda paths: [(p,metadata(p)) for p in paths]
+            with patch.dict(cp.PROFILES,{"combat":frozenset({"combat_root"})}):
+                report=cp.stage("combat",records([core]),set(),root/"profile-jars",metadata,sha,ids)
+                self.assertEqual(report["optional_missing"],["mobhealthbar"])
+                self.assertEqual(report["optional_present"],[])
+                (root/"profile-manifest.json").write_text(json.dumps(report))
+                self.assertEqual(len(cp.load_export(root,"combat",sha,metadata)),1)
+                with self.assertRaisesRegex(RuntimeError,"missing installed provider visual_dep"):
+                    cp.stage("combat",records([core,visual]),set(),root/"profile-jars",metadata,sha,ids)
+                report=cp.stage("combat",records([core,visual,dependency]),set(),root/"profile-jars",metadata,sha,ids)
+                self.assertEqual(report["optional_present"],["mobhealthbar"])
+                self.assertEqual(report["optional_missing"],[])
+                (root/"profile-manifest.json").write_text(json.dumps(report))
+                self.assertEqual(len(cp.load_export(root,"combat",sha,metadata)),3)
+                report["optional_present"]=[]
+                (root/"profile-manifest.json").write_text(json.dumps(report))
+                with self.assertRaisesRegex(RuntimeError,"optional roots"):
+                    cp.load_export(root,"combat",sha,metadata)
     def test_scope(self):
         self.assertTrue({"mob-ai-tweaks","immersive_optimization","mobtimizations","servercore"}<=cp.AI)
         self.assertTrue({"archers","rogues","mcdw","ftbteams","extraspellattributes"}<=cp.COMBAT)

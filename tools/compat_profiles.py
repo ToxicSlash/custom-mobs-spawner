@@ -22,9 +22,12 @@ COMBAT = frozenset({
     "spell_power", "archers", "archers_expansion", "paladins", "rogues",
     "wizards", "mcdw", "tiered", "trinkets", "tconstruct", "ftbteams",
     "l2hostility", "amethyst_imbuement", "modernfix",
-    "particle_core", "sodium", "mobhealthbar", "leawind_third_person",
+    "particle_core", "sodium", "leawind_third_person",
 })
 PROFILES = {"ai": AI, "combat": COMBAT}
+# Visual extras are not prerequisites for combat logic. Stage exact installed
+# providers when present; absence is explicit in the manifest, not a fallback.
+OPTIONAL_ROOTS = {"ai": frozenset(), "combat": frozenset({"mobhealthbar"})}
 EXCLUDED = {"cmobs", "automodpack", "smitherz"}
 BUILTIN = {"minecraft", "java", "fabricloader"}
 
@@ -43,7 +46,16 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
         old.unlink()
     records = [(p,m) for p,m in records if m and m.get("id") not in EXCLUDED
                and (name=="combat" or m.get("environment")!="client")]
-    required = set(base_required) | set(PROFILES[name])
+    present = {m["id"] for _, m in records}
+    missing_roots = set(PROFILES[name]) - present
+    if missing_roots:
+        raise RuntimeError(f"Profile {name}: missing installed provider(s): " + ", ".join(sorted(missing_roots)))
+    optional = set(OPTIONAL_ROOTS[name])
+    optional_present = optional & present
+    optional_missing = optional - present
+    if optional_missing:
+        print("CMOBS_COMPAT_OPTIONAL_ABSENT", name, ", ".join(sorted(optional_missing)), flush=True)
+    required = set(base_required) | set(PROFILES[name]) | optional_present
     seen = set(BUILTIN)
     chosen = []
     nested = {}
@@ -84,10 +96,11 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
         required.update(metadata(jar).get("depends",{}))
     # Fail if a root was only supplied by a differently named alias/bundle.
     named={x["id"] for x in chosen}
-    missing_roots=set(PROFILES[name])-named
+    missing_roots=(set(PROFILES[name]) | optional_present)-named
     if missing_roots:
         raise RuntimeError(f"Profile {name}: root not staged as its own mod: "+", ".join(sorted(missing_roots)))
     report={"profile":name,"roots":sorted(PROFILES[name]),"mods":chosen,
+            "optional_present":sorted(optional_present),"optional_missing":sorted(optional_missing),
             "configs":"clean-default","installed_artifacts":True}
     print("CMOBS_COMPAT_PROFILE_STAGED", name,len(chosen),flush=True)
     return report
@@ -97,6 +110,13 @@ def load_export(root,name,sha,metadata):
     report=json.loads(manifest.read_text(encoding="utf-8"))
     if report["profile"]!=name or set(report["roots"])!=set(PROFILES[name]):
         raise RuntimeError("Compatibility export does not match requested profile")
+    optional_present = set(report["optional_present"])
+    optional_missing = set(report["optional_missing"])
+    if optional_present & optional_missing or optional_present | optional_missing != set(OPTIONAL_ROOTS[name]):
+        raise RuntimeError("Compatibility export optional roots do not match requested profile")
+    staged_ids = {entry["id"] for entry in report["mods"]}
+    if not (set(PROFILES[name]) | optional_present) <= staged_ids or optional_missing & staged_ids:
+        raise RuntimeError("Compatibility export root coverage mismatch")
     paths=[]
     for entry in report["mods"]:
         if Path(entry["file"]).name!=entry["file"]:
