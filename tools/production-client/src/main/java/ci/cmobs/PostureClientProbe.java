@@ -9,6 +9,10 @@ import net.minecraft.item.Items;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
+import net.minecraft.client.network.ServerAddress;
+import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.entity.player.PlayerEntity;
@@ -29,6 +33,8 @@ public final class PostureClientProbe {
     private static boolean holdingBlock;
     private static int blockAttempts;
     private static String lastScreen = "";
+    private static boolean joinRequested;
+    private static int readyTitleTicks;
     private static String performancePhase = "";
     private static long nextPerformanceSample;
     private static int performanceSamples;
@@ -56,7 +62,21 @@ public final class PostureClientProbe {
             System.out.println("CMOBS_POSTURE_SCREEN " + screen + " connected=" + (client.player != null));
             lastScreen = screen;
         }
-        if (client.player == null || client.world == null) return;
+        if (client.player == null || client.world == null) {
+            if (!joinRequested && client.currentScreen instanceof TitleScreen && client.getOverlay() == null) {
+                if (++readyTitleTicks >= 20) {
+                    String address = System.getProperty("cmobs.ci.multiplayer");
+                    if (address == null || !address.matches("127\\.0\\.0\\.1:[0-9]{1,5}"))
+                        throw new IllegalStateException("Missing isolated loopback fixture address");
+                    ClientSmoke.checkRenderer();
+                    joinRequested = true;
+                    System.out.println("CMOBS_POSTURE_CONNECT_REQUEST " + address);
+                    ConnectScreen.connect(client.currentScreen, client, ServerAddress.parse(address),
+                            new ServerInfo("CMobs CI", address, false), false);
+                }
+            } else if (!joinRequested) readyTitleTicks = 0;
+            return;
+        }
         try {
             String me = client.player.getName().getString();
             Path phaseFile = COORD.resolve("phase.txt");

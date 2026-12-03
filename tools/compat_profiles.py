@@ -27,7 +27,7 @@ COMBAT = frozenset({
 PROFILES = {"ai": AI, "combat": COMBAT}
 # Visual extras are not prerequisites for combat logic. Stage exact installed
 # providers when present; absence is explicit in the manifest, not a fallback.
-OPTIONAL_ROOTS = {"ai": frozenset(), "combat": frozenset({"mobhealthbar"})}
+OPTIONAL_ROOTS = {"ai": frozenset(), "combat": frozenset({"mobhealthbar", "indium"})}
 EXCLUDED = {"cmobs", "automodpack", "smitherz"}
 BUILTIN = {"minecraft", "java", "fabricloader"}
 

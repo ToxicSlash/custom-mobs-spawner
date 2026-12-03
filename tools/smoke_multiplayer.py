@@ -619,7 +619,14 @@ def main():
                 if (run / "logs/latest.log").is_file():
                     shutil.copy2(run / "logs/latest.log", evidence / (name + "-latest.log"))
             for log in evidence.glob("*.log"):
-                print(log.name, log.read_text(encoding="utf-8", errors="replace")[-8000:])
+                content = log.read_text(encoding="utf-8", errors="replace")
+                # Preserve connection/screen transitions even when a large
+                # dependency's repeated model warnings dominate the log tail.
+                if log.name.startswith("CMobs"):
+                    for line in content.splitlines():
+                        if any(marker in line for marker in ("CMOBS_POSTURE_", "CMOBS_RENDERER_", "Connecting to", "Disconnected", "Connection refused", "Caused by:")):
+                            print(log.name, line, flush=True)
+                print(log.name, content[-8000:])
 
 if __name__ == "__main__":
     main()

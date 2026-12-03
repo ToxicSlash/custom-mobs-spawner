@@ -26,8 +26,10 @@ tasks.register('runCmobsClient', ClientProductionRunTask) {
     programArgs.addAll(['--username', username, '--width', '1280', '--height', '720'])
     def multiplayer = providers.gradleProperty('cmobsMultiplayer').orNull
     if (multiplayer != null) {
-        programArgs.addAll(['--quickPlayMultiplayer', multiplayer])
-        jvmArgs.addAll(['-Dcmobs.ci.posture=' + providers.gradleProperty('cmobsPostureCoordinator').get()])
+        // The expanded installed profile may consume the quick-play path
+        // during resource initialization. The fixture joins once the title is ready.
+        jvmArgs.addAll(['-Dcmobs.ci.multiplayer=' + multiplayer,
+                        '-Dcmobs.ci.posture=' + providers.gradleProperty('cmobsPostureCoordinator').get()])
     }
     outputs.upToDateWhen { false }
     useXVFB = false

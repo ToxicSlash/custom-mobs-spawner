@@ -60,7 +60,7 @@ class Profiles(unittest.TestCase):
             records=lambda paths: [(p,metadata(p)) for p in paths]
             with patch.dict(cp.PROFILES,{"combat":frozenset({"combat_root"})}):
                 report=cp.stage("combat",records([core]),set(),root/"profile-jars",metadata,sha,ids)
-                self.assertEqual(report["optional_missing"],["mobhealthbar"])
+                self.assertEqual(report["optional_missing"],["indium","mobhealthbar"])
                 self.assertEqual(report["optional_present"],[])
                 (root/"profile-manifest.json").write_text(json.dumps(report))
                 self.assertEqual(len(cp.load_export(root,"combat",sha,metadata)),1)
@@ -68,7 +68,7 @@ class Profiles(unittest.TestCase):
                     cp.stage("combat",records([core,visual]),set(),root/"profile-jars",metadata,sha,ids)
                 report=cp.stage("combat",records([core,visual,dependency]),set(),root/"profile-jars",metadata,sha,ids)
                 self.assertEqual(report["optional_present"],["mobhealthbar"])
-                self.assertEqual(report["optional_missing"],[])
+                self.assertEqual(report["optional_missing"],["indium"])
                 (root/"profile-manifest.json").write_text(json.dumps(report))
                 self.assertEqual(len(cp.load_export(root,"combat",sha,metadata)),3)
                 report["optional_present"]=[]
