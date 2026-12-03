@@ -75,6 +75,26 @@ class Profiles(unittest.TestCase):
                 (root/"profile-manifest.json").write_text(json.dumps(report))
                 with self.assertRaisesRegex(RuntimeError,"optional roots"):
                     cp.load_export(root,"combat",sha,metadata)
+    def test_explicit_root_not_hidden_by_nested_id_or_alias(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            bundle=jar(root,"a_bundle",provides=["shield_api"])
+            shield=jar(root,"shield_api",depends={"shield_dep":"*"})
+            dependency=jar(root,"shield_dep")
+            records=lambda paths: [(p,metadata(p)) for p in paths]
+            with patch.dict(cp.PROFILES,{"combat":frozenset({"a_bundle","shield_api"})}):
+                report=cp.stage("combat",records([bundle,shield,dependency]),set(),root/"profile-jars",metadata,sha,ids)
+                self.assertEqual({x["id"] for x in report["mods"]},{"a_bundle","shield_api","shield_dep"})
+                (root/"profile-manifest.json").write_text(json.dumps(report))
+                self.assertEqual(len(cp.load_export(root,"combat",sha,metadata)),3)
+                with self.assertRaisesRegex(RuntimeError,"missing installed provider.*shield_dep"):
+                    cp.stage("combat",records([bundle,shield]),set(),root/"profile-jars",metadata,sha,ids)
+                with self.assertRaisesRegex(RuntimeError,"missing installed provider.*shield_api"):
+                    cp.stage("combat",records([bundle,dependency]),set(),root/"profile-jars",metadata,sha,ids)
+                (root/"other").mkdir()
+                duplicate=jar(root/"other","shield_api",version="2")
+                with self.assertRaisesRegex(RuntimeError,"ambiguous installed provider shield_api"):
+                    cp.stage("combat",records([bundle,shield,duplicate,dependency]),set(),root/"profile-jars",metadata,sha,ids)
     def test_scope(self):
         self.assertTrue({"mob-ai-tweaks","immersive_optimization","mobtimizations","servercore"}<=cp.AI)
         self.assertTrue({"archers","rogues","mcdw","ftbteams","extraspellattributes"}<=cp.COMBAT)

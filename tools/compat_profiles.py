@@ -68,13 +68,19 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
         if p not in nested:
             nested[p] = ids_in(p)
         return nested[p]
-    while required - seen:
-        mid = sorted(required - seen)[0]
-        # Prefer actual named provider over an alias (e.g. a bundled combat mod).
+    # Required profile roots are explicit installed top-level mods, not just
+    # a capability set. A bundle or alias encountered earlier must not hide
+    # one of them. Preserve the installed top-level selection and leave
+    # nested version/alias resolution to Fabric, as in the real pack.
+    roots_pending = set(PROFILES[name]) | optional_present
+    staged_ids = set()
+    while roots_pending or required - seen:
+        explicit = bool(roots_pending)
+        mid = sorted(roots_pending if explicit else required - seen)[0]
         matches = [p for p,m in records if m["id"] == mid]
-        if not matches:
+        if not matches and not explicit:
             matches = [p for p,m in records if mid in m.get("provides", [])]
-        if not matches:
+        if not matches and not explicit:
             matches = [p for p,m in records if m.get("jars") and mid in provides(p)]
         if not matches:
             raise RuntimeError(f"Profile {name}: missing installed provider {mid}")
@@ -82,10 +88,16 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
             raise RuntimeError(f"Profile {name}: ambiguous installed provider {mid}: " + ", ".join(p.name for p in matches))
         jar = matches[0]
         actual = provides(jar)
-        # A nested dependency may also be supplied by Fabric's jar-in-jar
-        # resolver. Never stage a second top-level provider of the same mod.
-        if metadata(jar)["id"] in seen:
+        # Never copy two top-level JARs with the same actual mod id.
+        # A declared nested id/alias does not count as a copied top-level JAR.
+        mod_id = metadata(jar)["id"]
+        if mod_id in staged_ids:
             raise RuntimeError(f"Profile {name}: repeated provider {mid}")
+        if explicit:
+            roots_pending.remove(mid)
+            if mid in seen:
+                print("CMOBS_COMPAT_EXPLICIT_ROOT_OVERLAP", name, mid, jar.name, flush=True)
+        staged_ids.add(mod_id)
         output=target/jar.name
         if output.exists() and sha(output)!=digest(jar):
             raise RuntimeError(f"Profile {name}: conflicting filename {jar.name}")
