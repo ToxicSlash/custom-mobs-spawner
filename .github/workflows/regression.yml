@@ -238,16 +238,20 @@ jobs:
         with:
           name: cmobs-desktop-inputs
           path: ci-desktop
+      - name: Build shared remapped production probe
+        id: probe
+        run: '"%PYTHON_EXE%" tools/smoke_client.py --build-probe'
       - name: Production client title screen and framebuffer probe
         run: '"%PYTHON_EXE%" tools/smoke_client.py'
       - name: Dedicated two-client posture core regression
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
         run: '"%PYTHON_EXE%" tools/smoke_multiplayer.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: cmobs-stage1-client
           path: |
+            ci-output/probe/
             ci-output/client/
             ci-output/multiplayer/
           if-no-files-found: warn

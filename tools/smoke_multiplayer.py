@@ -15,7 +15,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_server import ROOT, OUT, resolve
-from smoke_client import gradle, execute
+from smoke_client import gradle, verified_probe
 from prepare_ci import metadata, sha
 
 def main():
@@ -30,18 +30,12 @@ def main():
             p.mkdir()
         for jar in chosen:
             shutil.copy2(jar, mods / jar.name)
-        project = root / "probe"
-        shutil.copytree(ROOT / "tools/production-client", project, ignore=shutil.ignore_patterns("build", ".gradle"))
         binary = gradle()
         base = [str(binary), "--no-daemon", "--console=plain"]
         def gradle_cmd(project, run):
             return base + ["-p", str(project), "-PcmobsRuntimeMods=" + str(mods), "-PcmobsClientRunDir=" + str(run)]
-        execute(gradle_cmd(project, root / "unused") + ["remapJar"], evidence / "probe-build.log", 420)
-        probes = [p for p in (project / "build/libs").glob("*.jar")
-                  if not p.name.endswith(("-dev.jar", "-sources.jar")) and metadata(p).get("id") == "cmobs_ci_client_probe"]
-        if len(probes) != 1:
-            raise RuntimeError("Expected exactly one production probe")
-        shutil.copy2(probes[0], mods / probes[0].name)
+        probe = verified_probe()
+        shutil.copy2(probe, mods / probe.name)
         (server_dir/"mods").mkdir()
         for jar in mods.glob("*.jar"):
             if metadata(jar).get("environment")!="client":
@@ -108,12 +102,18 @@ def main():
             messages.put(None)
         reader = threading.Thread(target=collect, daemon=True)
         reader.start()
-        def wait_log(pattern, timeout=60):
+        def wait_log(pattern, timeout=60, watching=None):
             deadline = time.monotonic() + timeout
+            heartbeat = time.monotonic() + 20
             while time.monotonic() < deadline:
                 try:
                     line = messages.get(timeout=1)
                 except queue.Empty:
+                    if watching is not None and watching.poll() is not None:
+                        raise RuntimeError(f"Client launcher exited {watching.returncode} before {pattern}")
+                    if watching is not None and time.monotonic() >= heartbeat:
+                        print("CMOBS_PREJOIN_WAIT", pattern, flush=True)
+                        heartbeat = time.monotonic() + 20
                     continue
                 if line is None:
                     raise RuntimeError("Server quit before " + pattern)
@@ -178,7 +178,7 @@ def main():
                     processes.append(proc)
                     # Retry ONLY the verified pre-join null-profile handshake failure.
                     # No gameplay phase or assertion is eligible for retry.
-                    result = wait_log(name + r" joined the game|id=<null>,name=" + name + r",.*lost connection: Disconnected", 300)
+                    result = wait_log(name + r" joined the game|id=<null>,name=" + name + r",.*lost connection: Disconnected", 300, watching=proc)
                     if "joined the game" in result[0]:
                         break
                     if attempt or server.poll() is not None or (coord / "phase.txt").exists():

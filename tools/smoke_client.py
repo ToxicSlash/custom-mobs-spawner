@@ -1,5 +1,6 @@
 """Production client test with explicitly staged probe JAR and bounded process tree."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -45,6 +46,57 @@ def execute(command, log, timeout):
                 proc.wait(timeout=30)
             raise
 
+def probe_fingerprint():
+    source = ROOT / "tools/production-client"
+    files = list((source / "src").rglob("*"))
+    files.extend(source / name for name in ("build.gradle", "settings.gradle", "gradle.properties"))
+    digest = hashlib.sha256()
+    for path in sorted(p for p in files if p.is_file()):
+        digest.update(path.relative_to(source).as_posix().encode())
+        digest.update(b"\0")
+        digest.update(bytes.fromhex(sha(path)))
+    return digest.hexdigest()
+
+def build_probe():
+    evidence = OUT / "probe"
+    evidence.mkdir(parents=True, exist_ok=True)
+    target = evidence / "cmobs-ci-production-client.jar"
+    manifest = evidence / "manifest.json"
+    # Invalidate only the previous fixture output, not any dependency caches.
+    manifest.unlink(missing_ok=True)
+    target.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cmobs-probe-", dir=os.environ["RUNNER_TEMP"], ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        mods, run, project = root / "mods", root / "game", root / "probe"
+        mods.mkdir()
+        run.mkdir()
+        shutil.copytree(ROOT / "tools/production-client", project, ignore=shutil.ignore_patterns("build", ".gradle"))
+        cmd = [str(gradle()), "-p", str(project), "--no-daemon", "--console=plain",
+               "-PcmobsRuntimeMods=" + str(mods), "-PcmobsClientRunDir=" + str(run), "remapJar"]
+        log = evidence / "build.log"
+        try:
+            execute(cmd, log, 420)
+            probes = [p for p in (project / "build/libs").glob("*.jar")
+                      if not p.name.endswith(("-dev.jar", "-sources.jar")) and metadata(p).get("id") == "cmobs_ci_client_probe"]
+            if len(probes) != 1:
+                raise RuntimeError("Expected exactly one remapped probe JAR: " + str(probes))
+            shutil.copy2(probes[0], target)
+            manifest.write_text(json.dumps({"source": probe_fingerprint(), "sha256": sha(target)}), encoding="utf-8")
+            print("CMOBS_PROBE_BUILT", target.name, sha(target), flush=True)
+        finally:
+            if log.is_file():
+                print(log.read_text(encoding="utf-8", errors="replace")[-16000:], flush=True)
+
+def verified_probe():
+    evidence = OUT / "probe"
+    target = evidence / "cmobs-ci-production-client.jar"
+    manifest = json.loads((evidence / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest["source"] != probe_fingerprint() or not target.is_file()
+            or sha(target) != manifest["sha256"] or metadata(target).get("id") != "cmobs_ci_client_probe"):
+        raise RuntimeError("Shared production probe does not match source/hash/id")
+    print("CMOBS_PROBE_REUSED", target.name, manifest["sha256"], flush=True)
+    return target
+
 def main():
     evidence = OUT / "client"
     evidence.mkdir(parents=True, exist_ok=True)
@@ -65,13 +117,9 @@ def main():
         cmd = [str(binary), "-p", str(project), "--no-daemon", "--console=plain",
                "-PcmobsRuntimeMods=" + str(mods), "-PcmobsClientRunDir=" + str(run)]
         try:
-            execute(cmd + ["remapJar"], evidence / "probe-build.log", 420)
-            probes = [p for p in (project / "build/libs").glob("*.jar")
-                      if not p.name.endswith(("-dev.jar", "-sources.jar")) and metadata(p).get("id") == "cmobs_ci_client_probe"]
-            if len(probes) != 1:
-                raise RuntimeError("Expected exactly one remapped probe JAR: " + str(probes))
-            shutil.copy2(probes[0], mods / probes[0].name)
-            print("CMOBS_CLIENT_PROBE_STAGED", probes[0].name, sha(probes[0]))
+            probe = verified_probe()
+            shutil.copy2(probe, mods / probe.name)
+            print("CMOBS_CLIENT_PROBE_STAGED", probe.name, sha(probe))
             execute(cmd + ["runCmobsClient"], evidence / "gradle-client.log", 240)
             if not (run / "cmobs-title-ready.txt").is_file() or not (run / "cmobs-title.png").is_file():
                 raise RuntimeError("Client exited without actual title screen evidence")
@@ -85,11 +133,14 @@ def main():
                     shutil.copy2(src, evidence / src.name)
             if (run / "crash-reports").is_dir():
                 shutil.copytree(run / "crash-reports", evidence / "crash-reports", dirs_exist_ok=True)
-            for name in ("probe-build.log", "gradle-client.log", "latest.log"):
+            for name in ("gradle-client.log", "latest.log"):
                 log = evidence / name
                 if log.is_file():
                     value = log.read_text(encoding="utf-8", errors="replace")
                     print(name, value[:7000], "\n--- tail ---\n", value[-12000:])
 
 if __name__ == "__main__":
-    main()
+    if "--build-probe" in sys.argv:
+        build_probe()
+    else:
+        main()
