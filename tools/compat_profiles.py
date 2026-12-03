@@ -120,20 +120,30 @@ def stage(name, records, base_required, target, metadata, sha, ids_in):
     return report
 
 def paired_combat_runtime(paths, metadata, ids_in):
-    """Keep full client-title coverage; isolate a verified server-side dependency
-    defect for the paired gameplay suite, never alter installed jars."""
+    """Keep full client-title coverage; defer only observed external runtime
+    blockers in paired gameplay. Never alter an installed JAR."""
     by_id = {metadata(p)["id"]: p for p in paths}
     limit = by_id.get("armordamagelimit")
     if limit is None:
         raise RuntimeError("Combat profile is missing required armordamagelimit")
-    if "forgeconfigscreens" not in metadata(limit).get("depends", {}):
-        # A future provider may remove the incompatible dependency. Do not
-        # silently retain the workaround; test the full set in that case.
+    excluded = set()
+    if "forgeconfigscreens" in metadata(limit).get("depends", {}):
+        excluded.update(("armordamagelimit", "forgeconfigscreens"))
+        print("CMOBS_COMBAT_DEDICATED_COMPAT_DEFERRED", "armordamagelimit, forgeconfigscreens",
+              "Forge Config Screens requires client-only Mod Menu", flush=True)
+    tinkers = by_id.get("tconstruct")
+    # Run 47224540498: both players joined, then recipe packet decode failed in
+    # LazyModifier.get via ToolStack.verifyTag before dynamic modifiers loaded.
+    # Only defer this exact observed fork release, not every Tinkers version.
+    if tinkers is not None and metadata(tinkers).get("version") == "1.20.1-3.6.4.DEV.GITBORK" and tinkers.name == "Hephaestus-1.20.1-3.6.4.DEV.GITBORK.jar":
+        excluded.add("tconstruct")
+        print("CMOBS_COMBAT_RECIPE_SYNC_COMPAT_DEFERRED", tinkers.name,
+              "dynamic modifier recipe decode before synchronization; Hephaestus socket/gameplay compatibility remains unverified",
+              flush=True)
+    if not excluded:
         return paths
-    # The installed dependency chain failed Fabric resolution on dedicated
-    # server because Forge Config Screens requires client-only Mod Menu.
-    # Keep both clients and the server on the same reduced gameplay scope.
-    excluded = {"armordamagelimit", "forgeconfigscreens"}
+    # Keep identical common mods on both sides. A required consumer of a
+    # deferred provider is an error, not a reason to silently remove more mods.
     kept = [p for p in paths if metadata(p)["id"] not in excluded]
     removed = [p for p in paths if metadata(p)["id"] in excluded]
     for side in ("client", "server"):
@@ -145,9 +155,8 @@ def paired_combat_runtime(paths, metadata, ids_in):
             required.update(metadata(p).get("depends", {}))
         if required - available:
             raise RuntimeError(f"Reduced paired combat {side} missing dependencies: {sorted(required-available)}")
-    print("CMOBS_COMBAT_DEDICATED_COMPAT_DEFERRED", ", ".join(p.name for p in removed),
-          "Forge Config Screens requires client-only Mod Menu; full dedicated compatibility remains unverified",
-          flush=True)
+    print("CMOBS_COMBAT_PAIRED_DEFERRED_JARS", ", ".join(p.name for p in removed),
+          "Full installed combat compatibility remains unverified", flush=True)
     return kept
 
 def load_export(root,name,sha,metadata):

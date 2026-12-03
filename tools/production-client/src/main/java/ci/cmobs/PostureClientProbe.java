@@ -11,6 +11,7 @@ import net.minecraft.client.option.Perspective;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.ConnectScreen;
+import net.minecraft.client.gui.screen.DisconnectedScreen;
 import net.minecraft.client.network.ServerAddress;
 import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.texture.NativeImage;
@@ -35,6 +36,9 @@ public final class PostureClientProbe {
     private static String lastScreen = "";
     private static boolean joinRequested;
     private static int readyTitleTicks;
+    private static int joinedTicks;
+    private static boolean joinReady;
+    private static boolean disconnectedReported;
     private static String performancePhase = "";
     private static long nextPerformanceSample;
     private static int performanceSamples;
@@ -63,6 +67,17 @@ public final class PostureClientProbe {
             lastScreen = screen;
         }
         if (client.player == null || client.world == null) {
+            joinedTicks = 0;
+            if (joinRequested && client.currentScreen instanceof DisconnectedScreen && !disconnectedReported) {
+                disconnectedReported = true;
+                try {
+                    Files.writeString(COORD.resolve(client.getSession().getUsername() + ".disconnected"),
+                            client.currentScreen.getTitle().getString());
+                } catch (Exception e) {
+                    throw new IllegalStateException("Could not report fixture disconnect", e);
+                }
+                System.out.println("CMOBS_POSTURE_DISCONNECTED " + client.getSession().getUsername());
+            }
             if (!joinRequested && client.currentScreen instanceof TitleScreen && client.getOverlay() == null) {
                 if (++readyTitleTicks >= 20) {
                     String address = System.getProperty("cmobs.ci.multiplayer");
@@ -79,6 +94,16 @@ public final class PostureClientProbe {
         }
         try {
             String me = client.player.getName().getString();
+            // A server-side join log precedes recipe synchronization. Require
+            // stable in-world ticks before starting the other graphical client.
+            if (!joinReady && client.getOverlay() == null && client.currentScreen == null
+                    && client.getNetworkHandler() != null && client.player.isAlive()) {
+                if (++joinedTicks >= 20) {
+                    Files.writeString(COORD.resolve(me + ".joined"), "world ready");
+                    joinReady = true;
+                    System.out.println("CMOBS_POSTURE_WORLD_READY " + me);
+                }
+            } else if (!joinReady) joinedTicks = 0;
             Path phaseFile = COORD.resolve("phase.txt");
             String phase = Files.exists(phaseFile) ? Files.readString(phaseFile).trim() : "";
             // Hold actual client input until the server has observed the hit.

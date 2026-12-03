@@ -110,6 +110,21 @@ class Profiles(unittest.TestCase):
                 cp.paired_combat_runtime(paths+[required],metadata,ids)
             fixed=jar(root,"armordamagelimit")
             self.assertEqual(cp.paired_combat_runtime([fixed,core],metadata,ids),[fixed,core])
+    def test_paired_combat_defers_only_observed_hephaestus_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            limit=jar(root,"armordamagelimit")
+            fork=jar(root,"Hephaestus-1.20.1-3.6.4.DEV.GITBORK",id="tconstruct",
+                     version="1.20.1-3.6.4.DEV.GITBORK")
+            core=jar(root,"core")
+            paths=[limit,fork,core]
+            self.assertEqual(cp.paired_combat_runtime(paths,metadata,ids),[limit,core])
+            self.assertEqual(paths,[limit,fork,core])
+            required=jar(root,"required",depends={"tconstruct":"*"})
+            with self.assertRaisesRegex(RuntimeError,"missing dependencies"):
+                cp.paired_combat_runtime(paths+[required],metadata,ids)
+            updated=jar(root,"hephaestus_updated",id="tconstruct",version="1.20.1-3.6.5")
+            self.assertEqual(cp.paired_combat_runtime([limit,updated,core],metadata,ids),[limit,updated,core])
     def test_scope(self):
         self.assertTrue({"mob-ai-tweaks","immersive_optimization","mobtimizations","servercore"}<=cp.AI)
         self.assertTrue({"archers","rogues","mcdw","ftbteams","extraspellattributes"}<=cp.COMBAT)

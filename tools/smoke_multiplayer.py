@@ -129,6 +129,9 @@ def main():
         def wait_files(paths, timeout):
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
+                disconnected = list(coord.glob("*.disconnected"))
+                if disconnected:
+                    raise RuntimeError("Client disconnected: " + ", ".join(p.name + ": " + p.read_text(encoding="utf-8", errors="replace") for p in disconnected))
                 if all(p.is_file() for p in paths):
                     return
                 if any(p.poll() is not None for p in processes):
@@ -180,6 +183,7 @@ def main():
                     # No gameplay phase or assertion is eligible for retry.
                     result = wait_log(name + r" joined the game|id=<null>,name=" + name + r",.*lost connection: Disconnected", 300, watching=proc)
                     if "joined the game" in result[0]:
+                        wait_files([coord / (name + ".joined")], 90)
                         break
                     if attempt or server.poll() is not None or (coord / "phase.txt").exists():
                         raise RuntimeError("Pre-join handshake failed: " + result[0])
@@ -192,6 +196,8 @@ def main():
                     output.close()
                     if (run / "logs/latest.log").is_file():
                         shutil.copy2(run / "logs/latest.log", evidence / (name + "-prejoin-first.log"))
+                    (coord / (name + ".disconnected")).unlink(missing_ok=True)
+                    (coord / (name + ".joined")).unlink(missing_ok=True)
                     time.sleep(2)
             wait_files([coord / (name + ".ready") for name in ("CMobsA", "CMobsB")], 90)
             # Flat worlds in 1.20.1 start at -64; build a known platform
