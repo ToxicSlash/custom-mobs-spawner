@@ -136,6 +136,7 @@ public final class CustomSkillRegistry {
     private static final Set<UUID> TIMED_SKILL_ENTITIES = ConcurrentHashMap.newKeySet();
     private static final Set<RegistryKey<World>> TIMED_DISCOVERED_WORLDS = ConcurrentHashMap.newKeySet();
     private static final Map<Identifier, String> SKILL_TAGS = new ConcurrentHashMap<>();
+    private static volatile Set<String> AMBIGUOUS_EXTERNAL_SKILL_TAGS = Set.of();
     private static final Set<String> ACTION_WARNINGS = ConcurrentHashMap.newKeySet();
     private static final String SKILL_TAG_PREFIX = "custom_skill_";
     private static final String SKILL_PROJECTILE_TAG = "cmobs_skill_projectile";
@@ -221,6 +222,14 @@ public final class CustomSkillRegistry {
             }
         }
         byTrigger.forEach((trigger, definitions) -> SKILLS_BY_TRIGGER.put(trigger, List.copyOf(definitions)));
+        // Build the collision index once per reload, rather than scanning all
+        // registered skills for each external encounter mob.
+        Set<String> seenTags = new java.util.HashSet<>();
+        Set<String> ambiguous = new java.util.HashSet<>();
+        for (String tag : SKILL_TAGS.values()) {
+            if (!seenTags.add(tag)) ambiguous.add(tag);
+        }
+        AMBIGUOUS_EXTERNAL_SKILL_TAGS = Set.copyOf(ambiguous);
     }
 
     public static void replaceSpellConditions(Map<Identifier, JsonElement> spellConditions) {
@@ -286,9 +295,7 @@ public final class CustomSkillRegistry {
         // Existing persisted tag format is kept for old saves; reject ambiguous
         // normalized IDs at this external boundary instead of attaching both.
         String tag = tagFor(skillId);
-        for (var other : SKILLS.keySet()) {
-            if (!other.equals(skillId) && tagFor(other).equals(tag)) return false;
-        }
+        if (AMBIGUOUS_EXTERNAL_SKILL_TAGS.contains(tag)) return false;
         attachSkill(entity, skillId);
         return entity.getCommandTags().contains(tag);
     }

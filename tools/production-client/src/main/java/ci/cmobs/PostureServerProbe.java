@@ -56,6 +56,7 @@ public final class PostureServerProbe implements ModInitializer {
         return ((Map<?,?>)getField(handler, name, null)).containsKey(id);
     }
     @Override public void onInitialize() {
+        if (Boolean.getBoolean("cmobs.ci.external")) registerExternalProbe();
         if (System.getProperty("cmobs.ci.posture") == null) return;
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             try {
@@ -84,6 +85,83 @@ public final class PostureServerProbe implements ModInitializer {
                         .executes(context -> execute(EntityArgumentType.getPlayer(context, "target"),
                                   StringArgumentType.getString(context, "action")))))));
     }
+    // Dedicated fixture only: this is not a production command or API.
+    private static void registerExternalProbe() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, env) ->
+            dispatcher.register(CommandManager.literal("cmobs_ci_external").requires(source -> source.hasPermissionLevel(4))
+                .then(CommandManager.literal("create").executes(context ->
+                    externalCreate(context.getSource().getWorld(), net.minecraft.util.math.BlockPos.ofFloored(context.getSource().getPosition()))))
+                .then(CommandManager.argument("target", EntityArgumentType.entity())
+                    .then(CommandManager.argument("action", StringArgumentType.word()).executes(context ->
+                        externalInspect(EntityArgumentType.getEntity(context,"target"), StringArgumentType.getString(context,"action")))))));
+    }
+
+    private static int externalCreate(net.minecraft.server.world.ServerWorld world, net.minecraft.util.math.BlockPos pos) {
+        LivingEntity mob = null;
+        try {
+            Class<?> mobs = Class.forName(PREFIX + "data.CustomMobRegistry");
+            Class<?> skills = Class.forName(PREFIX + "skill.CustomSkillRegistry");
+            Method create = mobs.getMethod("create", Identifier.class, net.minecraft.server.world.ServerWorld.class,
+                    net.minecraft.util.math.BlockPos.class, float.class);
+            Method attach = skills.getMethod("tryAttachSkill", LivingEntity.class, Identifier.class);
+            Method defined = skills.getMethod("isSkillDefined", Identifier.class);
+            Identifier mobId = new Identifier("cmobs_ext","guard");
+            Identifier skillId = new Identifier("cmobs_ext","pulse");
+            Identifier missing = new Identifier("cmobs_ext","missing");
+            Identifier collisionA = new Identifier("cmobs_ext","a-b");
+            Identifier collisionB = new Identifier("cmobs_ext","a_b");
+            Object result = create.invoke(null,mobId,world,pos,0f);
+            if (!(result instanceof LivingEntity created)) throw new IllegalStateException("External creation failed");
+            mob = created;
+            var before = java.util.Set.copyOf(mob.getCommandTags());
+            if (!(boolean)defined.invoke(null,skillId) || (boolean)defined.invoke(null,missing)
+                    || !(boolean)defined.invoke(null,collisionA) || !(boolean)defined.invoke(null,collisionB))
+                throw new IllegalStateException("External definition lookup mismatch");
+            for (Identifier bad : List.of(missing, collisionA, collisionB)) {
+                if ((boolean)attach.invoke(null,mob,bad) || !before.equals(mob.getCommandTags()))
+                    throw new IllegalStateException("Invalid attachment changed tags: "+bad);
+            }
+            LivingEntity full = (LivingEntity)create.invoke(null,mobId,world,pos,0f);
+            if (full == null) throw new IllegalStateException("Capacity control creation failed");
+            for (int i=0;i<1024;i++) full.addCommandTag("cmobs_ci_capacity_"+i);
+            if (full.getCommandTags().size()!=1024 || (boolean)attach.invoke(null,full,skillId)
+                    || full.getCommandTags().contains("custom_skill_cmobs_ext_pulse"))
+                throw new IllegalStateException("Full command-tag capacity accepted attachment");
+            if (!(boolean)attach.invoke(null,mob,skillId) || !(boolean)attach.invoke(null,mob,skillId)
+                    || mob.getCommandTags().size()!=before.size()+1
+                    || !mob.getCommandTags().contains("custom_skill_cmobs_ext_pulse")
+                    || mob.hasStatusEffect(StatusEffects.GLOWING))
+                throw new IllegalStateException("Attachment was not idempotent or executed immediately");
+            if (!world.spawnNewEntityAndPassengers(mob)) throw new IllegalStateException("External spawn rejected");
+            Method post = mobs.getMethod("applyPostSpawn", Entity.class);
+            post.invoke(null,mob);
+            post.invoke(null,mob);
+            if (!mob.getCommandTags().contains("cmobs_spawn_integrations_applied"))
+                throw new IllegalStateException("External post-spawn missing");
+            System.out.println("CMOBS_EXTERNAL_CREATE_OK "+mob.getUuid());
+            return 1;
+        } catch (Exception e) {
+            if (mob != null) mob.discard();
+            System.out.println("CMOBS_EXTERNAL_FAILURE "+e);
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int externalInspect(Entity target, String action) {
+        if (!(target instanceof LivingEntity mob)) throw new IllegalArgumentException("Expected living target");
+        switch(action) {
+            case "arm" -> mob.setHealth(40);
+            case "disarm" -> { mob.setHealth(mob.getMaxHealth()); mob.removeStatusEffect(StatusEffects.GLOWING); }
+            case "snapshot" -> { }
+            default -> throw new IllegalArgumentException("Unknown external probe action");
+        }
+        var effect=mob.getStatusEffect(StatusEffects.GLOWING);
+        System.out.println("CMOBS_EXTERNAL_STATE "+mob.getUuid()+" "+(effect==null?-1:effect.getAmplifier())+" "
+                +mob.getCommandTags().contains("custom_skill_cmobs_ext_pulse")+" "
+                +mob.getCommandTags().contains("cmobs_spawn_integrations_applied"));
+        return 1;
+    }
+
     private static int skill(ServerPlayerEntity player, Entity target, String action) {
         if (!(target instanceof LivingEntity living)) throw new IllegalArgumentException("Living fixture target required");
         try {
