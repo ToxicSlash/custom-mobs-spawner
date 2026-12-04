@@ -806,6 +806,11 @@ def main():
                 raise AssertionError("Gameplay regression failures:\n" + "\n".join(errors))
             if species:
                 print("CMOBS_IAF_SPECIES_ALL_OK", len(species))
+            if os.environ.get("CMOBS_PROVIDER_EXPORT") == "1":
+                if ice or selected():
+                    raise RuntimeError("Provider export requires the standalone dedicated runtime")
+                from provider_export import export_provider
+                export_provider(chosen, ROOT / "ci-provider", ROOT, metadata, sha, provided)
         finally:
             if proc.poll() is None:
                 proc.terminate()

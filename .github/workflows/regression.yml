@@ -7,7 +7,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [full, build, ai, combat]
+        options: [full, build, ai, combat, provider]
         default: full
 permissions:
   contents: read
@@ -27,6 +27,7 @@ jobs:
         shell: cmd
     env:
       CMOBS_PROFILE: ${{ (inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && 'ai' || (inputs.suite == 'combat' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combat]'))) && 'combat' || '' }}
+      CMOBS_PROVIDER_EXPORT: ${{ (inputs.suite == 'provider' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-provider]'))) && '1' || '0' }}
       CMOBS_MOD_SOURCE: "${{ vars.CMOBS_MOD_SOURCE }}"
       ADADV_INSTANCE_PATH: "${{ vars.ADADV_INSTANCE_PATH }}"
       ADADV_CURSEFORGE_INSTANCE: "${{ vars.ADADV_CURSEFORGE_INSTANCE }}"
@@ -95,8 +96,16 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' && !(inputs.suite == 'combat' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combat]'))) }}
         run: '"%PYTHON_EXE%" tools/smoke_server.py'
       - name: Ice and Fire custom attributes and persistence
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && !(inputs.suite == 'combat' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combat]'))) }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.suite != 'build' && env.CMOBS_PROVIDER_EXPORT != '1' && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && !(inputs.suite == 'combat' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combat]'))) }}
         run: '"%PYTHON_EXE%" tools/smoke_server.py --ice-and-fire'
+      - name: Publish exact reduced CMOBS provider bundle
+        if: ${{ success() && env.CMOBS_PROVIDER_EXPORT == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmobs-provider-${{ github.sha }}
+          path: ci-provider/
+          retention-days: 7
+          if-no-files-found: error
       - name: Publish diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -179,7 +188,7 @@ jobs:
       group: cmobs-desktop-${{ github.ref }}
       cancel-in-progress: false
     needs: [visual, background]
-    if: ${{ !cancelled() && inputs.suite != 'build' && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && needs.visual.result == 'success' && needs.background.outputs.build_ok == 'success' }}
+    if: ${{ !cancelled() && inputs.suite != 'build' && inputs.suite != 'provider' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-provider]')) && !(inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && needs.visual.result == 'success' && needs.background.outputs.build_ok == 'success' }}
     runs-on: [self-hosted, Windows, "${{ vars.ADADV_VISUAL_RUNNER_LABEL || 'visual-test' }}"]
     timeout-minutes: 35
     defaults:
