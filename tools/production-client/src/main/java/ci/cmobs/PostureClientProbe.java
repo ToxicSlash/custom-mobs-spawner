@@ -132,6 +132,19 @@ public final class PostureClientProbe {
                 Files.writeString(COORD.resolve("block-released-" + me + ".ok"), "released");
             }
             if (phase.equals("stop")) { client.scheduleStop(); return; }
+            if (phase.startsWith("ftb-spell-")) {
+                if (!me.equals("CMobsA") || phase.equals(completed)) return;
+                String expected=phase.split("-")[2];
+                var peer=client.world.getPlayers().stream().filter(p->p.getName().getString().equals("CMobsB")).findFirst().orElse(null);
+                if (peer == null) return;
+                Class<?> helper=Class.forName("net.spell_engine.utils.TargetHelper");
+                Object relation=helper.getMethod("getRelation",net.minecraft.entity.LivingEntity.class,net.minecraft.entity.Entity.class)
+                    .invoke(null,client.player,peer);
+                if (!((Enum<?>)relation).name().equals(expected)) return;
+                Files.writeString(COORD.resolve(phase+"-CMobsA.ok"),expected);
+                completed=phase;
+                return;
+            }
             if (phase.startsWith("performance-") && !phase.contains("|")) {
                 if (phase.equals(completed)) return;
                 if (client.getNetworkHandler() == null || client.getOverlay() != null

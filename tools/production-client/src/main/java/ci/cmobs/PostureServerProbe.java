@@ -496,6 +496,18 @@ public final class PostureServerProbe implements ModInitializer {
                     }
                     System.out.println("CMOBS_FTB_ACTION_OK "+action+" "+player.getGameProfile().getName());
                 }
+                case "ftbspell" -> {
+                    Class<?> helper=Class.forName("net.spell_engine.utils.TargetHelper");
+                    Class<?> intent=Class.forName("net.spell_engine.utils.TargetHelper$Intent");
+                    Class<?> mode=Class.forName("net.spell_engine.utils.TargetHelper$TargetingMode");
+                    Object relation=helper.getMethod("getRelation",LivingEntity.class,Entity.class).invoke(null,player,living);
+                    Method allowed=helper.getMethod("actionAllowed",mode,intent,LivingEntity.class,Entity.class);
+                    StringBuilder result=new StringBuilder("CMOBS_FTB_SPELL ").append(((Enum<?>)relation).name());
+                    for(Object m:mode.getEnumConstants())
+                        for(Object i:intent.getEnumConstants())
+                            result.append(" ").append(allowed.invoke(null,m,i,player,living));
+                    System.out.println(result);
+                }
                 case "ftbstate" -> {
                     if (!(living instanceof ServerPlayerEntity peer)) throw new IllegalStateException("Expected second player");
                     String pkg = "dev.ftb.mods.ftbteams.api.";

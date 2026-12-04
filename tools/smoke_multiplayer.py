@@ -260,8 +260,11 @@ def main():
             wait_log(r"Successfully filled")
             cmd("tp CMobsA 0 -60 0 -90 0")
             cmd("tp CMobsB 3 -60 0 90 0")
+            def ftb_client(label):
+                (coord / "phase.txt").write_text(label)
+                wait_files([coord / (label+"-CMobsA.ok")], 30)
             if ftb_only:
-                run_ftb(cmd, wait_log)
+                run_ftb(cmd, wait_log, ftb_client)
                 stop_fixture()
                 print("CMOBS_FTB_TARGETED_OK", flush=True)
                 return
@@ -456,7 +459,7 @@ def main():
 
             if os.environ.get("CMOBS_PROFILE") == "combat":
                 try:
-                    run_ftb(cmd, wait_log)
+                    run_ftb(cmd, wait_log, ftb_client)
                 except (RuntimeError, AssertionError) as exc:
                     integration_errors.append("FTB party healing: " + str(exc))
                 finally:

@@ -10,7 +10,7 @@ def assert_state(match, same, party, rank):
         raise AssertionError(f"FTB expected {expected}, got {actual}")
     return match[5]
 
-def run_ftb(cmd, wait_log):
+def run_ftb(cmd, wait_log, spell_client=None):
     # Independently verify actual FTB API membership/rank, and
     # keep vanilla scoreboard teams out of the healing result.
     def ftb_state(same, party, rank):
@@ -21,9 +21,25 @@ def run_ftb(cmd, wait_log):
     def ftb_action(action, actor="CMobsA", peer="CMobsB"):
         cmd(f"cmobs_ci_skill {actor} {peer} {action}")
         wait_log(r"CMOBS_FTB_ACTION_OK "+action+" "+actor,30)
+    spell_index = 0
+    def spell(expected):
+        nonlocal spell_index
+        cmd("cmobs_ci_skill CMobsA CMobsB ftbspell")
+        match = wait_log(r"CMOBS_FTB_SPELL ([A-Z_]+) ((?:true|false) (?:true|false) (?:true|false) (?:true|false))",30)
+        relation, permissions = match.groups()
+        # Enum iteration: DIRECT then AREA, HELPFUL then HARMFUL.
+        if expected == "ALLY" and (relation != "ALLY" or permissions != "true false true false"):
+            raise AssertionError(f"FTB Spell Engine ally permissions: {match.groups()}")
+        if expected == "FRIENDLY" and (relation != "FRIENDLY" or permissions != "true true true false"):
+            raise AssertionError(f"Default Spell Engine relation changed: {match.groups()}")
+        spell_index += 1
+        if spell_client:
+            spell_client(f"ftb-spell-{expected}-{spell_index}")
+        print("CMOBS_FTB_SPELL_STATE_OK",relation,permissions,flush=True)
     def bloom(expected):
         cmd("cmobs_ci_skill CMobsA CMobsB bloomteam")
         wait_log(r"CMOBS_BLOOM_TEAM_"+expected+"_OK",30)
+        spell("ALLY" if expected == "ALLY" else "FRIENDLY")
     cmd("tp CMobsB CMobsA")
     ftb_state("false","false","NONE")
     bloom("NEUTRAL")

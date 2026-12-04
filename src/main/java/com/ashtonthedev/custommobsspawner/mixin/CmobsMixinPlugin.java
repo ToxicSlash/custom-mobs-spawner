@@ -92,6 +92,11 @@ public class CmobsMixinPlugin implements IMixinConfigPlugin {
             FabricLoader loader = FabricLoader.getInstance();
             return loader.isModLoaded("rpgmana") && loader.isModLoaded("spell_engine");
         }
+        if (mixinClassName.endsWith("SpellEngineFtbTargetMixin")) {
+            FabricLoader loader = FabricLoader.getInstance();
+            return loader.isModLoaded("ftbteams") && loader.getModContainer("spell_engine")
+                .map(mod -> mod.getMetadata().getVersion().getFriendlyString().startsWith("0.15.")).orElse(false);
+        }
         if (SPELL_ENGINE_DAMAGE_PENETRATION.equals(mixinClassName)) {
             return FabricLoader.getInstance().isModLoaded("spell_engine");
         }
