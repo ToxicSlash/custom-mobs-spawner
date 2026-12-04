@@ -16,9 +16,12 @@ public class SpellEngineFtbTargetMixin {
     @Inject(method = "getRelation", at = @At("RETURN"), cancellable = true)
     private static void cmobs$ftbRelation(LivingEntity owner, Entity target,
                                            CallbackInfoReturnable<TargetHelper.Relation> cir) {
-        if (target instanceof LivingEntity other && !owner.isTeammate(other)
+        if (target instanceof LivingEntity other && owner != other && !owner.isTeammate(other)
                 && CombatAllies.ftbSpellAllied(owner,other)) {
-            cir.setReturnValue(TargetHelper.Relation.ALLY);
+            // The installed 0.15.12 JAR differs from the public source enum.
+            // Reuse the engine's own protected-self relation, not a guessed enum name.
+            // The explicit self guard above prevents re-entry from recursing.
+            cir.setReturnValue(TargetHelper.getRelation(owner, owner));
         }
     }
 }

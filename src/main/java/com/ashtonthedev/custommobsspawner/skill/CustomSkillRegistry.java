@@ -266,10 +266,31 @@ public final class CustomSkillRegistry {
             return;
         }
 
-        entity.addCommandTag(tagFor(skillId));
+        String tag = tagFor(skillId);
+        if (!entity.getCommandTags().contains(tag) && !entity.addCommandTag(tag)) return;
         if (skill.trigger() == SkillTrigger.TIMED) {
             TIMED_SKILL_ENTITIES.add(entity.getUuid());
         }
+    }
+
+    /** Read-only definition check for optional encounter/trait providers. */
+    public static boolean isSkillDefined(Identifier skillId) {
+        return skillId != null && SKILLS.containsKey(skillId);
+    }
+
+    /** Server-thread attachment for external providers; idempotent and reports failure.
+     * Never runs a skill immediately or changes cooldowns/health/equipment. */
+    public static boolean tryAttachSkill(LivingEntity entity, Identifier skillId) {
+        if (entity == null || !(entity.getWorld() instanceof ServerWorld world)
+                || !world.getServer().isOnThread() || !entity.isAlive() || !isSkillDefined(skillId)) return false;
+        // Existing persisted tag format is kept for old saves; reject ambiguous
+        // normalized IDs at this external boundary instead of attaching both.
+        String tag = tagFor(skillId);
+        for (var other : SKILLS.keySet()) {
+            if (!other.equals(skillId) && tagFor(other).equals(tag)) return false;
+        }
+        attachSkill(entity, skillId);
+        return entity.getCommandTags().contains(tag);
     }
 
     public static void attachPlayerSkills(ServerPlayerEntity player) {

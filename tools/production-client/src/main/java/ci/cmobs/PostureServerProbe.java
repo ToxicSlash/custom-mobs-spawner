@@ -496,16 +496,50 @@ public final class PostureServerProbe implements ModInitializer {
                     }
                     System.out.println("CMOBS_FTB_ACTION_OK "+action+" "+player.getGameProfile().getName());
                 }
+                case "integrationapi" -> {
+                    Class<?> mobs = Class.forName(PREFIX + "data.CustomMobRegistry");
+                    var world = player.getServerWorld();
+                    Identifier mobId = new Identifier("cmobs_ci_mp", "skill_target");
+                    Identifier skillId = new Identifier("cmobs_ci_mp", "melee");
+                    Identifier missing = new Identifier("cmobs_ci_mp", "missing_skill");
+                    var defined = registry.getMethod("isSkillDefined", Identifier.class);
+                    var attach = registry.getMethod("tryAttachSkill", LivingEntity.class, Identifier.class);
+                    if (!(boolean)defined.invoke(null, skillId) || (boolean)defined.invoke(null, missing))
+                        throw new IllegalStateException("External skill definition lookup mismatch");
+                    Entity created = (Entity)mobs.getMethod("create", Identifier.class,
+                            net.minecraft.server.world.ServerWorld.class, net.minecraft.util.math.BlockPos.class, float.class)
+                            .invoke(null,mobId,world,player.getBlockPos().add(0,0,2),0f);
+                    if (!(created instanceof LivingEntity mob)) throw new IllegalStateException("Custom creation failed");
+                    try {
+                        var before = java.util.Set.copyOf(mob.getCommandTags());
+                        if ((boolean)attach.invoke(null,mob,missing) || !before.equals(mob.getCommandTags()))
+                            throw new IllegalStateException("Missing skill mutated entity");
+                        if (!(boolean)attach.invoke(null,mob,skillId) || !(boolean)attach.invoke(null,mob,skillId)
+                                || !mob.getCommandTags().contains("custom_skill_cmobs_ci_mp_melee")
+                                || mob.getCommandTags().size() != before.size()+1)
+                            throw new IllegalStateException("External attachment not idempotent");
+                        if (!world.spawnNewEntityAndPassengers(mob)) throw new IllegalStateException("External spawn rejected");
+                        mobs.getMethod("applyPostSpawn",Entity.class).invoke(null,mob);
+                        mobs.getMethod("applyPostSpawn",Entity.class).invoke(null,mob);
+                        if (!mob.getCommandTags().contains("cmobs_spawn_integrations_applied"))
+                            throw new IllegalStateException("Post-spawn integration missing");
+                        System.out.println("CMOBS_EXTERNAL_API_OK");
+                    } finally { mob.discard(); }
+                }
                 case "ftbspell" -> {
                     Class<?> helper=Class.forName("net.spell_engine.utils.TargetHelper");
                     Class<?> intent=Class.forName("net.spell_engine.utils.TargetHelper$Intent");
                     Class<?> mode=Class.forName("net.spell_engine.utils.TargetHelper$TargetingMode");
-                    Object relation=helper.getMethod("getRelation",LivingEntity.class,Entity.class).invoke(null,player,living);
+                    Method relationMethod=helper.getMethod("getRelation",LivingEntity.class,Entity.class);
+                    Object relation=relationMethod.invoke(null,player,living);
+                    Object self=relationMethod.invoke(null,player,player);
                     Method allowed=helper.getMethod("actionAllowed",mode,intent,LivingEntity.class,Entity.class);
-                    StringBuilder result=new StringBuilder("CMOBS_FTB_SPELL ").append(((Enum<?>)relation).name());
-                    for(Object m:mode.getEnumConstants())
-                        for(Object i:intent.getEnumConstants())
-                            result.append(" ").append(allowed.invoke(null,m,i,player,living));
+                    StringBuilder result=new StringBuilder("CMOBS_FTB_SPELL ").append(((Enum<?>)relation).name())
+                            .append(" ").append(((Enum<?>)self).name());
+                    for(String m:List.of("DIRECT","AREA"))
+                        for(String i:List.of("HELPFUL","HARMFUL"))
+                            result.append(" ").append(allowed.invoke(null,mode.getMethod("valueOf",String.class).invoke(null,m),
+                                    intent.getMethod("valueOf",String.class).invoke(null,i),player,living));
                     System.out.println(result);
                 }
                 case "ftbstate" -> {
