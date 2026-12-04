@@ -459,6 +459,43 @@ public final class PostureServerProbe implements ModInitializer {
                         breakChance.setFloat(cfg, oldChance);
                     }
                 }
+                case "ftbcreate", "ftbinvite", "ftbjoin", "ftbleave", "ftbally", "ftbunally" -> {
+                    if (!(living instanceof ServerPlayerEntity peer)) throw new IllegalStateException("Expected second player");
+                    String pkg = "dev.ftb.mods.ftbteams.api.";
+                    Class<?> api = Class.forName(pkg+"FTBTeamsAPI");
+                    Class<?> access = Class.forName(pkg+"FTBTeamsAPI$API");
+                    Class<?> manager = Class.forName(pkg+"TeamManager");
+                    Class<?> team = Class.forName(pkg+"Team");
+                    Object mgr = access.getMethod("getManager").invoke(api.getMethod("api").invoke(null));
+                    if (action.equals("ftbcreate")) {
+                        // Public API; exercise the real party creation path rather
+                        // than relying on an execute-as console command response.
+                        Object created = manager.getMethod("createPartyTeam", ServerPlayerEntity.class,
+                                String.class, String.class, Class.forName("dev.ftb.mods.ftblibrary.icon.Color4I"))
+                                .invoke(mgr, player, "CMobsCI", "Disposable CI party", null);
+                        if (!(boolean)team.getMethod("isPartyTeam").invoke(created))
+                            throw new IllegalStateException("FTB create returned non-party");
+                    } else {
+                        String peerName = peer.getGameProfile().getName();
+                        String command;
+                        if (action.equals("ftbjoin")) {
+                            Object ownerTeam = ((java.util.Optional<?>)manager.getMethod("getTeamForPlayerID",java.util.UUID.class)
+                                    .invoke(mgr,peer.getUuid())).orElseThrow();
+                            // TeamArgument resolves the short name, not a raw UUID.
+                            command = "ftbteams party join "+team.getMethod("getShortName").invoke(ownerTeam);
+                        } else {
+                            command = switch (action) {
+                                case "ftbinvite" -> "ftbteams party invite "+peerName;
+                                case "ftbleave" -> "ftbteams party leave";
+                                case "ftbally" -> "ftbteams party allies add "+peerName;
+                                default -> "ftbteams party allies remove "+peerName;
+                            };
+                        }
+                        int result = player.getServer().getCommandManager().getDispatcher().execute(command,player.getCommandSource());
+                        if (result <= 0) throw new IllegalStateException("FTB command returned "+result+": "+command);
+                    }
+                    System.out.println("CMOBS_FTB_ACTION_OK "+action+" "+player.getGameProfile().getName());
+                }
                 case "ftbstate" -> {
                     if (!(living instanceof ServerPlayerEntity peer)) throw new IllegalStateException("Expected second player");
                     String pkg = "dev.ftb.mods.ftbteams.api.";

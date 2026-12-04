@@ -121,6 +121,8 @@ def main():
                     raise RuntimeError(line.strip())
                 match = re.search(pattern, line)
                 if match:
+                    if "CMOBS_FTB_" in line or "CMOBS_BLOOM_TEAM_" in line:
+                        print(line.strip(), flush=True)
                     return match
             raise RuntimeError("Server marker missing: " + pattern)
         def cmd(command):
@@ -401,35 +403,52 @@ def main():
                     # keep vanilla scoreboard teams out of the healing result.
                     def ftb_state(same, party, rank):
                         cmd("cmobs_ci_skill CMobsA CMobsB ftbstate")
-                        return wait_log(r"CMOBS_FTB_STATE "+same+" "+party+" "+rank+r" false ([0-9a-f-]{36})",30)[1]
+                        match = wait_log(r"CMOBS_FTB_STATE (true|false) (true|false) (\\w+) (true|false) ([0-9a-f-]{36})",30)
+                        actual = tuple(match.groups()[:4])
+                        expected = (same,party,rank,"false")
+                        print("CMOBS_FTB_STATE_OBSERVED", actual, match[5], flush=True)
+                        if actual != expected:
+                            raise AssertionError(f"FTB expected {expected}, got {actual}")
+                        return match[5]
+                    def ftb_action(action, actor="CMobsA", peer="CMobsB"):
+                        cmd(f"cmobs_ci_skill {actor} {peer} {action}")
+                        wait_log(r"CMOBS_FTB_ACTION_OK "+action+" "+actor,30)
                     def bloom(expected):
                         cmd("cmobs_ci_skill CMobsA CMobsB bloomteam")
                         wait_log(r"CMOBS_BLOOM_TEAM_"+expected+"_OK",30)
                     cmd("tp CMobsB CMobsA")
                     ftb_state("false","false","NONE")
                     bloom("NEUTRAL")
-                    cmd("execute as CMobsA run ftbteams party create CMobsCI")
+                    ftb_action("ftbcreate")
                     party_id = ftb_state("false","true","NONE")
-                    cmd("execute as CMobsA run ftbteams party invite CMobsB")
+                    ftb_action("ftbinvite")
                     ftb_state("false","true","INVITED")
                     bloom("NEUTRAL")
-                    cmd("execute as CMobsB run ftbteams party join "+party_id)
-                    # Some FTB configurations mirror party membership to
-                    # vanilla scoreboard teams. Remove that shortcut only in
-                    # this disposable fixture before testing the FTB path.
+                    ftb_action("ftbjoin","CMobsB","CMobsA")
                     cmd("team leave CMobsA")
                     cmd("team leave CMobsB")
-                    ftb_state("true","true","MEMBER")
+                    if ftb_state("true","true","MEMBER") != party_id:
+                        raise AssertionError("FTB joined the wrong party")
                     bloom("ALLY")
-                    cmd("execute as CMobsB run ftbteams party leave")
+                    ftb_action("ftbleave","CMobsB","CMobsA")
                     ftb_state("false","true","NONE")
+                    bloom("NEUTRAL")
+                    # Explicit allied rank is allowed even without membership.
+                    ftb_action("ftbally")
+                    ftb_state("false","true","ALLY")
+                    bloom("ALLY")
+                    ftb_action("ftbunally")
+                    ftb_state("false","true","NONE")
+                    bloom("NEUTRAL")
+                    ftb_action("ftbleave")
+                    ftb_state("false","false","NONE")
                     bloom("NEUTRAL")
                     print("CMOBS_BLOOM_FTB_INVITE_JOIN_LEAVE_OK",flush=True)
                 except (RuntimeError, AssertionError) as exc:
                     integration_errors.append("FTB party healing: " + str(exc))
                 finally:
-                    cmd("execute as CMobsB run ftbteams party leave")
-                    cmd("execute as CMobsA run ftbteams party disband")
+                    # The whole world is disposable. Never mutate unrelated
+                    # team state; keep the later fixture's scoreboard clean.
                     cmd("team leave CMobsA")
                     cmd("team leave CMobsB")
 
