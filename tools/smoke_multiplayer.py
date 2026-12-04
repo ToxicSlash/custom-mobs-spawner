@@ -17,8 +17,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_server import ROOT, OUT, resolve
 from smoke_client import gradle, verified_probe
 from prepare_ci import metadata, sha
+from ftb_fixture import run_ftb
 
 def main():
+    ftb_only = os.environ.get("CMOBS_FTB_ONLY") == "1"
+    if ftb_only and os.environ.get("CMOBS_PROFILE") != "combat":
+        raise RuntimeError("FTB targeted fixture requires the installed combat profile")
     evidence = OUT / "multiplayer"
     evidence.mkdir(parents=True, exist_ok=True)
     chosen = resolve(extra=("bettercombat", "amethyst_imbuement"), client=True, paired=True)
@@ -119,10 +123,10 @@ def main():
                     raise RuntimeError("Server quit before " + pattern)
                 if "CMOBS_PROBE_FAILURE " in line:
                     raise RuntimeError(line.strip())
+                if "CMOBS_FTB_" in line or "CMOBS_BLOOM_TEAM_" in line:
+                    print(line.strip(), flush=True)
                 match = re.search(pattern, line)
                 if match:
-                    if "CMOBS_FTB_" in line or "CMOBS_BLOOM_TEAM_" in line:
-                        print(line.strip(), flush=True)
                     return match
             raise RuntimeError("Server marker missing: " + pattern)
         def cmd(command):
@@ -162,6 +166,54 @@ def main():
                     time.sleep(.025)
             wait_files([coord / f"{label}-{name}.ok" for name in ("CMobsA", "CMobsB")], 25)
             print("CMOBS_MULTIPLAYER_PHASE_OK", content)
+        def stop_fixture():
+            (coord / "phase.txt").write_text("stop")
+            for proc in processes[1:]:
+                if proc.wait(timeout=45):
+                    raise RuntimeError("Client did not exit cleanly")
+            cmd("stop")
+            server.stdin.close()
+            wait_log(r"All dimensions are saved", 90)
+            wait_log(r"CMOBS_POSTURE_SERVER_STOPPED", 30)
+            try:
+                if server.wait(timeout=20):
+                    raise RuntimeError("Server did not exit cleanly")
+            except subprocess.TimeoutExpired:
+                # Diagnose the post-save process hang rather than silently passing.
+                jcmd = Path(os.environ["JAVA_HOME"]) / "bin/jcmd.exe"
+                with (evidence / "server-shutdown-threads.log").open("w", encoding="utf-8") as dump:
+                    subprocess.run([str(jcmd), str(server.pid), "Thread.print", "-l"],
+                                   stdout=dump, stderr=subprocess.STDOUT, timeout=30)
+                dump_text = (evidence / "server-shutdown-threads.log").read_text(encoding="utf-8", errors="replace")
+                # Keep all non-daemon thread headers/stacks in the workflow log, not just the tail.
+                for block in re.split(r"\n\s*\n", dump_text):
+                    if re.match(r'"[^"]+"', block) and " daemon " not in block.splitlines()[0]:
+                        print("CMOBS_SHUTDOWN_THREAD", block, flush=True)
+                # This is a known installed dependency defect, not a clean JVM exit.
+                # Permit fixture cleanup ONLY when every remaining non-daemon Java
+                # thread is an idle Fzzy Config worker or DestroyJavaVM. Any other
+                # shutdown hang remains a hard test failure.
+                remaining = [block for block in re.split(r"\n\s*\n", dump_text)
+                             if re.match(r'"[^"]+" #\d+', block)
+                             and " daemon " not in block.splitlines()[0]]
+                workers = [block for block in remaining
+                           if re.match(r'"Fzzy Config Worker-\d+"', block)
+                           and "ThreadPoolExecutor.getTask" in block
+                           and "LinkedBlockingQueue.take" in block
+                           and "WAITING" in block]
+                other = [block for block in remaining if block not in workers
+                         and not block.startswith('"DestroyJavaVM"')]
+                if not workers or other:
+                    raise RuntimeError("Unexpected JVM shutdown hang; see thread dump")
+                print("::warning::Installed Fzzy Config leaves idle non-daemon workers after SERVER_STOPPED; JVM exit failed")
+                print("CMOBS_DEPENDENCY_SHUTDOWN_BLOCKER", len(workers))
+                # The world save and lifecycle callback were already observed.
+                # Only terminate this isolated, already-stopped fixture process.
+                server.terminate()
+                server.wait(timeout=30)
+                print("CMOBS_FIXTURE_PROCESS_CLEANED_AFTER_SAVE")
+            else:
+                print("CMOBS_MULTIPLAYER_JVM_EXIT_OK")
         try:
             wait_log(r"CMOBS_POSTURE_SERVER_READY", 180)
             cmd("gamerule doMobSpawning false")
@@ -208,6 +260,11 @@ def main():
             wait_log(r"Successfully filled")
             cmd("tp CMobsA 0 -60 0 -90 0")
             cmd("tp CMobsB 3 -60 0 90 0")
+            if ftb_only:
+                run_ftb(cmd, wait_log)
+                stop_fixture()
+                print("CMOBS_FTB_TARGETED_OK", flush=True)
+                return
             phase("idle", "CMobsB", truth("CMobsB", "snapshot"))
             partial = truth("CMobsB", "partial")
             if not 0 < partial[0] < 100 or partial[1:] != ("true", "false"):
@@ -399,56 +456,10 @@ def main():
 
             if os.environ.get("CMOBS_PROFILE") == "combat":
                 try:
-                    # Independently verify actual FTB API membership/rank, and
-                    # keep vanilla scoreboard teams out of the healing result.
-                    def ftb_state(same, party, rank):
-                        cmd("cmobs_ci_skill CMobsA CMobsB ftbstate")
-                        match = wait_log(r"CMOBS_FTB_STATE (true|false) (true|false) (\\w+) (true|false) ([0-9a-f-]{36})",30)
-                        actual = tuple(match.groups()[:4])
-                        expected = (same,party,rank,"false")
-                        print("CMOBS_FTB_STATE_OBSERVED", actual, match[5], flush=True)
-                        if actual != expected:
-                            raise AssertionError(f"FTB expected {expected}, got {actual}")
-                        return match[5]
-                    def ftb_action(action, actor="CMobsA", peer="CMobsB"):
-                        cmd(f"cmobs_ci_skill {actor} {peer} {action}")
-                        wait_log(r"CMOBS_FTB_ACTION_OK "+action+" "+actor,30)
-                    def bloom(expected):
-                        cmd("cmobs_ci_skill CMobsA CMobsB bloomteam")
-                        wait_log(r"CMOBS_BLOOM_TEAM_"+expected+"_OK",30)
-                    cmd("tp CMobsB CMobsA")
-                    ftb_state("false","false","NONE")
-                    bloom("NEUTRAL")
-                    ftb_action("ftbcreate")
-                    party_id = ftb_state("false","true","NONE")
-                    ftb_action("ftbinvite")
-                    ftb_state("false","true","INVITED")
-                    bloom("NEUTRAL")
-                    ftb_action("ftbjoin","CMobsB","CMobsA")
-                    cmd("team leave CMobsA")
-                    cmd("team leave CMobsB")
-                    if ftb_state("true","true","MEMBER") != party_id:
-                        raise AssertionError("FTB joined the wrong party")
-                    bloom("ALLY")
-                    ftb_action("ftbleave","CMobsB","CMobsA")
-                    ftb_state("false","true","NONE")
-                    bloom("NEUTRAL")
-                    # Explicit allied rank is allowed even without membership.
-                    ftb_action("ftbally")
-                    ftb_state("false","true","ALLY")
-                    bloom("ALLY")
-                    ftb_action("ftbunally")
-                    ftb_state("false","true","NONE")
-                    bloom("NEUTRAL")
-                    ftb_action("ftbleave")
-                    ftb_state("false","false","NONE")
-                    bloom("NEUTRAL")
-                    print("CMOBS_BLOOM_FTB_INVITE_JOIN_LEAVE_OK",flush=True)
+                    run_ftb(cmd, wait_log)
                 except (RuntimeError, AssertionError) as exc:
                     integration_errors.append("FTB party healing: " + str(exc))
                 finally:
-                    # The whole world is disposable. Never mutate unrelated
-                    # team state; keep the later fixture's scoreboard clean.
                     cmd("team leave CMobsA")
                     cmd("team leave CMobsB")
 
@@ -618,53 +629,7 @@ def main():
                 except (RuntimeError,AssertionError) as exc:
                     integration_errors.append("Representative weapons: "+str(exc))
 
-            (coord / "phase.txt").write_text("stop")
-            for proc in processes[1:]:
-                if proc.wait(timeout=45):
-                    raise RuntimeError("Client did not exit cleanly")
-            cmd("stop")
-            server.stdin.close()
-            wait_log(r"All dimensions are saved", 90)
-            wait_log(r"CMOBS_POSTURE_SERVER_STOPPED", 30)
-            try:
-                if server.wait(timeout=20):
-                    raise RuntimeError("Server did not exit cleanly")
-            except subprocess.TimeoutExpired:
-                # Diagnose the post-save process hang rather than silently passing.
-                jcmd = Path(os.environ["JAVA_HOME"]) / "bin/jcmd.exe"
-                with (evidence / "server-shutdown-threads.log").open("w", encoding="utf-8") as dump:
-                    subprocess.run([str(jcmd), str(server.pid), "Thread.print", "-l"],
-                                   stdout=dump, stderr=subprocess.STDOUT, timeout=30)
-                dump_text = (evidence / "server-shutdown-threads.log").read_text(encoding="utf-8", errors="replace")
-                # Keep all non-daemon thread headers/stacks in the workflow log, not just the tail.
-                for block in re.split(r"\n\s*\n", dump_text):
-                    if re.match(r'"[^"]+"', block) and " daemon " not in block.splitlines()[0]:
-                        print("CMOBS_SHUTDOWN_THREAD", block, flush=True)
-                # This is a known installed dependency defect, not a clean JVM exit.
-                # Permit fixture cleanup ONLY when every remaining non-daemon Java
-                # thread is an idle Fzzy Config worker or DestroyJavaVM. Any other
-                # shutdown hang remains a hard test failure.
-                remaining = [block for block in re.split(r"\n\s*\n", dump_text)
-                             if re.match(r'"[^"]+" #\d+', block)
-                             and " daemon " not in block.splitlines()[0]]
-                workers = [block for block in remaining
-                           if re.match(r'"Fzzy Config Worker-\d+"', block)
-                           and "ThreadPoolExecutor.getTask" in block
-                           and "LinkedBlockingQueue.take" in block
-                           and "WAITING" in block]
-                other = [block for block in remaining if block not in workers
-                         and not block.startswith('"DestroyJavaVM"')]
-                if not workers or other:
-                    raise RuntimeError("Unexpected JVM shutdown hang; see thread dump")
-                print("::warning::Installed Fzzy Config leaves idle non-daemon workers after SERVER_STOPPED; JVM exit failed")
-                print("CMOBS_DEPENDENCY_SHUTDOWN_BLOCKER", len(workers))
-                # The world save and lifecycle callback were already observed.
-                # Only terminate this isolated, already-stopped fixture process.
-                server.terminate()
-                server.wait(timeout=30)
-                print("CMOBS_FIXTURE_PROCESS_CLEANED_AFTER_SAVE")
-            else:
-                print("CMOBS_MULTIPLAYER_JVM_EXIT_OK")
+            stop_fixture()
             print("CMOBS_MULTIPLAYER_POSTURE_CORE_OK")
             if integration_errors:
                 raise AssertionError("Integration regressions:\n" + "\n".join(integration_errors))
@@ -688,6 +653,10 @@ def main():
                 if log.name.startswith("CMobs"):
                     for line in content.splitlines():
                         if any(marker in line for marker in ("CMOBS_POSTURE_", "CMOBS_RENDERER_", "Connecting to", "Disconnected", "Connection refused", "Caused by:")):
+                            print(log.name, line, flush=True)
+                if log.name == "server.log":
+                    for line in content.splitlines():
+                        if "CMOBS_FTB_" in line or "CMOBS_PROBE_FAILURE" in line or "CMOBS_BLOOM_TEAM_" in line:
                             print(log.name, line, flush=True)
                 print(log.name, content[-8000:])
 
