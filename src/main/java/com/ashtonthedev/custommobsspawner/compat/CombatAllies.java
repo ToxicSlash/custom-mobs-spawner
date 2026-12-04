@@ -35,7 +35,7 @@ public final class CombatAllies {
                 Class<?> rank = Class.forName(pkg+"TeamRank");
                 return new Access(api.getMethod("api"),access.getMethod("isManagerLoaded"),access.getMethod("getManager"),
                     manager.getMethod("getTeamForPlayerID",UUID.class),team.getMethod("getId"),
-                    team.getMethod("getRankForPlayer",UUID.class),rank.getMethod("isAllyOrBetter"));
+                    team.getMethod("getRankForPlayer",UUID.class),rank.getMethod("isMemberOrBetter"));
             } catch (ReflectiveOperationException | LinkageError ex) {
                 CustomMobsSpawnerLog.warn("FTB Teams ally API unavailable: "+ex.getClass().getSimpleName());
                 return null;
@@ -43,7 +43,7 @@ public final class CombatAllies {
         }
     }
 
-    private record Access(Method api,Method loaded,Method manager,Method find,Method id,Method rank,Method ally) {
+    private record Access(Method api,Method loaded,Method manager,Method find,Method id,Method rank,Method member) {
         private boolean allied(UUID owner,UUID other) {
             try {
                 Object current = api.invoke(null);
@@ -55,7 +55,12 @@ public final class CombatAllies {
                 if (theirs != null && id.invoke(own).equals(id.invoke(theirs))) return true;
                 // Explicit ally designation by the healer's current team; invites and
                 // neutral/enemy ranks do not qualify.
-                return (boolean)ally.invoke(rank.invoke(own,other));
+                Object relation = rank.invoke(own,other);
+                // FTB 2001.x ranks INVITED above ALLY, so isAllyOrBetter()
+                // includes pending invitations. Only actual members or the
+                // explicit ALLY rank may receive healing.
+                return relation instanceof Enum<?> value
+                    && ("ALLY".equals(value.name()) || (boolean)member.invoke(relation));
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
                 // A provider may be shutting down or not yet initialised. Fail closed.
                 return false;

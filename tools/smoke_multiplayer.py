@@ -395,6 +395,44 @@ def main():
             except (RuntimeError, AssertionError) as exc:
                 integration_errors.append("Spell Engine release: " + str(exc))
 
+            if os.environ.get("CMOBS_PROFILE") == "combat":
+                try:
+                    # Independently verify actual FTB API membership/rank, and
+                    # keep vanilla scoreboard teams out of the healing result.
+                    def ftb_state(same, party, rank):
+                        cmd("cmobs_ci_skill CMobsA CMobsB ftbstate")
+                        return wait_log(r"CMOBS_FTB_STATE "+same+" "+party+" "+rank+r" false ([0-9a-f-]{36})",30)[1]
+                    def bloom(expected):
+                        cmd("cmobs_ci_skill CMobsA CMobsB bloomteam")
+                        wait_log(r"CMOBS_BLOOM_TEAM_"+expected+"_OK",30)
+                    cmd("tp CMobsB CMobsA")
+                    ftb_state("false","false","NONE")
+                    bloom("NEUTRAL")
+                    cmd("execute as CMobsA run ftbteams party create CMobsCI")
+                    party_id = ftb_state("false","true","NONE")
+                    cmd("execute as CMobsA run ftbteams party invite CMobsB")
+                    ftb_state("false","true","INVITED")
+                    bloom("NEUTRAL")
+                    cmd("execute as CMobsB run ftbteams party join "+party_id)
+                    # Some FTB configurations mirror party membership to
+                    # vanilla scoreboard teams. Remove that shortcut only in
+                    # this disposable fixture before testing the FTB path.
+                    cmd("team leave CMobsA")
+                    cmd("team leave CMobsB")
+                    ftb_state("true","true","MEMBER")
+                    bloom("ALLY")
+                    cmd("execute as CMobsB run ftbteams party leave")
+                    ftb_state("false","true","NONE")
+                    bloom("NEUTRAL")
+                    print("CMOBS_BLOOM_FTB_INVITE_JOIN_LEAVE_OK",flush=True)
+                except (RuntimeError, AssertionError) as exc:
+                    integration_errors.append("FTB party healing: " + str(exc))
+                finally:
+                    cmd("execute as CMobsB run ftbteams party leave")
+                    cmd("execute as CMobsA run ftbteams party disband")
+                    cmd("team leave CMobsA")
+                    cmd("team leave CMobsB")
+
             try:
                 cmd("cmobs_ci_skill CMobsA @e[tag=cmobs_ci_skill_target,limit=1] gems")
                 wait_log(r"CMOBS_SMITHERZ_SOCKET_EXTRACTION_OK", 30)

@@ -459,6 +459,24 @@ public final class PostureServerProbe implements ModInitializer {
                         breakChance.setFloat(cfg, oldChance);
                     }
                 }
+                case "ftbstate" -> {
+                    if (!(living instanceof ServerPlayerEntity peer)) throw new IllegalStateException("Expected second player");
+                    String pkg = "dev.ftb.mods.ftbteams.api.";
+                    Class<?> api = Class.forName(pkg+"FTBTeamsAPI");
+                    Class<?> access = Class.forName(pkg+"FTBTeamsAPI$API");
+                    Class<?> manager = Class.forName(pkg+"TeamManager");
+                    Class<?> team = Class.forName(pkg+"Team");
+                    Object mgr = access.getMethod("getManager").invoke(api.getMethod("api").invoke(null));
+                    Method find = manager.getMethod("getTeamForPlayerID",java.util.UUID.class);
+                    Object own = ((java.util.Optional<?>)find.invoke(mgr,player.getUuid())).orElseThrow();
+                    Object theirs = ((java.util.Optional<?>)find.invoke(mgr,peer.getUuid())).orElseThrow();
+                    Object id = team.getMethod("getId").invoke(own);
+                    boolean same = id.equals(team.getMethod("getId").invoke(theirs));
+                    boolean party = (boolean)team.getMethod("isPartyTeam").invoke(own);
+                    Object rank = team.getMethod("getRankForPlayer",java.util.UUID.class).invoke(own,peer.getUuid());
+                    if (!(rank instanceof Enum<?> value)) throw new IllegalStateException("Expected FTB rank enum");
+                    System.out.println("CMOBS_FTB_STATE "+same+" "+party+" "+value.name()+" "+player.isTeammate(peer)+" "+id);
+                }
                 case "bloomteam" -> {
                     if (!(living instanceof ServerPlayerEntity ally)) throw new IllegalStateException("Expected second player");
                     if (player.squaredDistanceTo(ally)>64) throw new IllegalStateException("Players too far for Bloom probe");
