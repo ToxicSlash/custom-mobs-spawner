@@ -23,7 +23,7 @@ class ProviderExportTest(unittest.TestCase):
             def jar(mid, **extra):
                 p = root / (mid + ".jar")
                 with zipfile.ZipFile(p, "w") as z:
-                    z.writestr("fabric.mod.json", json.dumps({"id": mid, **extra}))
+                    z.writestr("fabric.mod.json", json.dumps({"id": mid, "version": "fixture-1", **extra}))
                 return p
             baseline = [jar("fabric-api"), jar("modernfix")]
             dep = jar("libz")
@@ -34,6 +34,7 @@ class ProviderExportTest(unittest.TestCase):
             result = write_bundle(runtime, out, *args)
             self.assertEqual({x["id"] for x in result["jars"]}, {"cmobs","libz"})
             self.assertEqual({x["id"] for x in result["baseline"]}, {"fabric-api","modernfix"})
+            self.assertTrue(all(x["version"] == "fixture-1" for x in result["jars"] + result["baseline"]))
             for x in result["jars"]:
                 self.assertEqual(digest(out/x["file"]), x["sha256"])
             self.assertEqual(json.loads((out/"cmobs-provider.json").read_text()), result)

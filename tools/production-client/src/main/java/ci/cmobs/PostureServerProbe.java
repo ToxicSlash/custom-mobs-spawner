@@ -113,6 +113,7 @@ public final class PostureServerProbe implements ModInitializer {
             Object result = create.invoke(null,mobId,world,pos,0f);
             if (!(result instanceof LivingEntity created)) throw new IllegalStateException("External creation failed");
             mob = created;
+            verifyExternalIdentity(mob);
             var before = java.util.Set.copyOf(mob.getCommandTags());
             if (!(boolean)defined.invoke(null,skillId) || (boolean)defined.invoke(null,missing)
                     || !(boolean)defined.invoke(null,collisionA) || !(boolean)defined.invoke(null,collisionB))
@@ -124,18 +125,27 @@ public final class PostureServerProbe implements ModInitializer {
             LivingEntity full = (LivingEntity)create.invoke(null,mobId,world,pos,0f);
             if (full == null) throw new IllegalStateException("Capacity control creation failed");
             for (int i=0;i<1024;i++) full.addCommandTag("cmobs_ci_capacity_"+i);
-            if (full.getCommandTags().size()!=1024 || (boolean)attach.invoke(null,full,skillId)
-                    || full.getCommandTags().contains("custom_skill_cmobs_ext_pulse"))
+            var fullBefore = java.util.Set.copyOf(full.getCommandTags());
+            if (fullBefore.size()!=1024 || (boolean)attach.invoke(null,full,skillId)
+                    || !fullBefore.equals(full.getCommandTags()))
                 throw new IllegalStateException("Full command-tag capacity accepted attachment");
+            mob.setHealth(40); // Eligible now: attachment must not execute even when conditions pass.
             if (!(boolean)attach.invoke(null,mob,skillId) || !(boolean)attach.invoke(null,mob,skillId)
                     || mob.getCommandTags().size()!=before.size()+1
                     || !mob.getCommandTags().contains("custom_skill_cmobs_ext_pulse")
                     || mob.hasStatusEffect(StatusEffects.GLOWING))
                 throw new IllegalStateException("Attachment was not idempotent or executed immediately");
+            mob.setHealth(mob.getMaxHealth());
+            verifyExternalIdentity(mob);
             if (!world.spawnNewEntityAndPassengers(mob)) throw new IllegalStateException("External spawn rejected");
             Method post = mobs.getMethod("applyPostSpawn", Entity.class);
             post.invoke(null,mob);
+            verifyExternalIdentity(mob);
+            var postTags = java.util.Set.copyOf(mob.getCommandTags());
             post.invoke(null,mob);
+            verifyExternalIdentity(mob);
+            if (!postTags.equals(mob.getCommandTags()) || world.getEntity(mob.getUuid()) != mob)
+                throw new IllegalStateException("Post-spawn repeated or changed identity");
             if (!mob.getCommandTags().contains("cmobs_spawn_integrations_applied"))
                 throw new IllegalStateException("External post-spawn missing");
             System.out.println("CMOBS_EXTERNAL_CREATE_OK "+mob.getUuid());
@@ -147,8 +157,21 @@ public final class PostureServerProbe implements ModInitializer {
         }
     }
 
+    private static void verifyExternalIdentity(LivingEntity mob) {
+        if (!Registries.ENTITY_TYPE.getId(mob.getType()).equals(new Identifier("minecraft","husk"))
+                || mob.getCustomName()==null || !mob.getCustomName().getString().equals("External Guard")
+                || !mob.getCommandTags().contains("custom_mob_cmobs_ext_guard")
+                || !mob.getCommandTags().contains("checked")
+                || !mob.getEquippedStack(EquipmentSlot.HEAD).isOf(Items.IRON_HELMET)
+                || !mob.getMainHandStack().isOf(Items.IRON_SWORD)
+                || mob.getAttributeBaseValue(EntityAttributes.GENERIC_MAX_HEALTH)!=100
+                || mob.getAttributeBaseValue(EntityAttributes.GENERIC_ATTACK_DAMAGE)!=7)
+            throw new IllegalStateException("External guard identity, equipment or base attributes changed");
+    }
+
     private static int externalInspect(Entity target, String action) {
         if (!(target instanceof LivingEntity mob)) throw new IllegalArgumentException("Expected living target");
+        verifyExternalIdentity(mob);
         switch(action) {
             case "arm" -> mob.setHealth(40);
             case "disarm" -> { mob.setHealth(mob.getMaxHealth()); mob.removeStatusEffect(StatusEffects.GLOWING); }
@@ -158,7 +181,9 @@ public final class PostureServerProbe implements ModInitializer {
         var effect=mob.getStatusEffect(StatusEffects.GLOWING);
         System.out.println("CMOBS_EXTERNAL_STATE "+mob.getUuid()+" "+(effect==null?-1:effect.getAmplifier())+" "
                 +mob.getCommandTags().contains("custom_skill_cmobs_ext_pulse")+" "
-                +mob.getCommandTags().contains("cmobs_spawn_integrations_applied"));
+                +mob.getCommandTags().contains("cmobs_spawn_integrations_applied")+" "
+                +mob.getCommandTags().stream().filter(tag -> tag.startsWith("custom_skill_cmobs_ext_")).count()+" "
+                +mob.getServer().getTicks());
         return 1;
     }
 

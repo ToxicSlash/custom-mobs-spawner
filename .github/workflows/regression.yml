@@ -106,7 +106,7 @@ jobs:
         if: ${{ success() && env.CMOBS_EXTERNAL_API == '1' }}
         run: '"%PYTHON_EXE%" tools/external_api_fixture.py'
       - name: Publish exact reduced CMOBS provider bundle
-        if: ${{ success() && env.CMOBS_PROVIDER_EXPORT == '1' }}
+        if: ${{ success() && (env.CMOBS_PROVIDER_EXPORT == '1' || env.CMOBS_EXTERNAL_API == '1') }}
         uses: actions/upload-artifact@v4
         with:
           name: cmobs-provider-${{ github.sha }}

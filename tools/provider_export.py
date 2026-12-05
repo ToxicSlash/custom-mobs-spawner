@@ -31,7 +31,7 @@ def write_bundle(paths, target, commit, metadata, sha, provided):
             raise RuntimeError("Duplicate or forbidden provider: " + str(mod))
         if not path.name.endswith(".jar") or meta.get("environment") == "client":
             raise RuntimeError("Not a dedicated runtime jar: " + path.name)
-        entries[mod] = (path, {"file": path.name, "id": mod, "sha256": sha(path)})
+        entries[mod] = (path, {"file": path.name, "id": mod, "sha256": sha(path), "version": str(meta.get("version", "unknown"))})
         files.add(path.name)
         available.update(provided(path))
         required.update(meta.get("depends", {}))
@@ -57,5 +57,6 @@ def write_bundle(paths, target, commit, metadata, sha, provided):
         jars.append(entry)
     report = {"cmobs_commit": commit, "jars": jars, "baseline": baseline}
     (target / "cmobs-provider.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print("CMOBS_PROVIDER_MANIFEST", json.dumps(report,sort_keys=True), flush=True)
     print("CMOBS_PROVIDER_EXPORT_OK", commit, len(jars), flush=True)
     return report
