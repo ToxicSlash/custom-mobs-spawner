@@ -1,0 +1,109 @@
+{
+  "baseline": [
+    {
+      "file": "fabric-api-0.92.11+1.20.1.jar",
+      "id": "fabric-api",
+      "sha256": "3278787c04ad636525b5c3400dff8302420f79279f6d51ce3edc0149060d12eb",
+      "version": "0.92.11+1.20.1"
+    },
+    {
+      "file": "modernfix-fabric-5.25.2+mc1.20.1.jar",
+      "id": "modernfix",
+      "sha256": "5c1f852046e62a17056bb6b571164e61644076c5eb9029c92b31e337cc62c0d9",
+      "version": "5.25.2+mc1.20.1"
+    }
+  ],
+  "cmobs_commit": "23a195c52c702c59bc2ceb29ccf40288ef527300",
+  "jars": [
+    {
+      "file": "arrp-0.8.1.jar",
+      "id": "advanced_runtime_resource_pack",
+      "sha256": "12279c018eed5f8224e5e972c98b8d7df279af4c149a6baf8800d9cebdb6f4da",
+      "version": "0.8.1"
+    },
+    {
+      "file": "autotag-2.0.2+1.20.jar",
+      "id": "autotag-convention",
+      "sha256": "1c77c8030124cb9b76b6e93e4fc49090c74024291830a6dea82c28483a507a2e",
+      "version": "2.0.2+1.20"
+    },
+    {
+      "file": "Botania-1.20.1-455-FABRIC.jar",
+      "id": "botania",
+      "sha256": "20a6f541afeff7d2b83a012ae4b6e9ad4472994796c9c187f9a3c8285ecbadae",
+      "version": "1.20.1-455-FABRIC"
+    },
+    {
+      "file": "cloth-config-11.1.136-fabric.jar",
+      "id": "cloth-config",
+      "sha256": "844f49c339c8f3144e167ab21b7d0059f0d571054e26285a0749348da25c49fa",
+      "version": "11.1.136"
+    },
+    {
+      "file": "custom-mobs-spawner-1.0.0.jar",
+      "id": "cmobs",
+      "sha256": "b4b616ad4124e99f5c425abbcb04f15261e91b75100d313358d701fb37649efc",
+      "version": "1.0.0"
+    },
+    {
+      "file": "fakerlib-0.1.5.jar",
+      "id": "fakerlib",
+      "sha256": "aa5ab304e2e258a3b81a2b67e1ae0671c58a379e302924d90bfecb3ec7e2f6f9",
+      "version": "0.1.5"
+    },
+    {
+      "file": "libz-1.0.3.jar",
+      "id": "libz",
+      "sha256": "1d9139f1db56c60de8f878336ca351cdf8bde8cad6b4b305c1d5d5a353a1240e",
+      "version": "1.0.3"
+    },
+    {
+      "file": "Patchouli-1.20.1-85-FABRIC.jar",
+      "id": "patchouli",
+      "sha256": "485e23ab9727c7e9f585f435020d733706a80c7f0a1dc20e85c7398e1d76b919",
+      "version": "1.20.1-85-FABRIC"
+    },
+    {
+      "file": "player-animation-lib-fabric-1.0.2-rc1+1.20.jar",
+      "id": "player-animator",
+      "sha256": "0b10021fa638997398110777747726b1cb7a27bc3f8ff1b12e2b93ac01784018",
+      "version": "1.0.2-rc1+1.20"
+    },
+    {
+      "file": "rpgmana-1.1.0.jar",
+      "id": "rpgmana",
+      "sha256": "26422910073a690ea080f33bdb5301af5696d4f28266caa876b798efd3e51fd7",
+      "version": "1.1.0"
+    },
+    {
+      "file": "runes-0.9.13+1.20.1.jar",
+      "id": "runes",
+      "sha256": "fc715f7d782011cf3161075cc147c501fb8aa673f3e6da44ba298228de30493a",
+      "version": "0.9.13+1.20.1"
+    },
+    {
+      "file": "spell_engine-0.15.12+1.20.1.jar",
+      "id": "spell_engine",
+      "sha256": "abb0ab23961a563d5307d8527f718c0eed4f7f96312178960da4e6769a1012f2",
+      "version": "0.15.12+1.20.1"
+    },
+    {
+      "file": "spell_power-0.12.0+1.20.1.jar",
+      "id": "spell_power",
+      "sha256": "896008ae5bf2869074f7b0a64a18bf12ea258b24da2ffb1ad9a87426db8b8662",
+      "version": "0.12.0+1.20.1"
+    },
+    {
+      "file": "trinkets-3.7.2.jar",
+      "id": "trinkets",
+      "sha256": "a6f11a4206c1285cd260a60d9bfe9cefa9914d2190d08b3c52050f42044b53b3",
+      "version": "3.7.2"
+    },
+    {
+      "file": "zenith_attributes-0.2.10.jar",
+      "id": "zenith_attributes",
+      "sha256": "b89d32202c789a352f094018c4652eb9b36e9eca151397fa1915d63b0bf0af3f",
+      "version": "0.2.10"
+    }
+  ]
+}
