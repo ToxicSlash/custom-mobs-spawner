@@ -17,9 +17,11 @@ from smoke_server import ROOT, OUT, resolve, metadata, sha, provided
 from provider_export import export_provider
 from smoke_client import verified_probe
 
+COOLDOWN = 240
+EFFECT_DURATION = 1200
 TARGET = "@e[tag=cmobs_ext_guard,limit=1]"
 ALL_TARGETS = "@e[tag=cmobs_ext_guard]"
-STATE = r"CMOBS_EXTERNAL_STATE ([0-9a-f-]{36}) (-?\d+) (true|false) (true|false) (\d+) (\d+)"
+STATE = r"CMOBS_EXTERNAL_STATE ([0-9a-f-]{36}) (-?\d+) (true|false) (true|false) (\d+) (\d+) (\d+)"
 def main():
     evidence = OUT / "external-api"
     evidence.mkdir(parents=True, exist_ok=True)
@@ -53,9 +55,9 @@ def main():
             "equipment":{"head":"minecraft:iron_helmet","mainhand":"minecraft:iron_sword"},
             "nbt":"{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
         for name in ("pulse","a-b","a_b"):
-            fixture("skills",name,{"trigger":"timed","chance":1,"interval_ticks":5,"cooldown_ticks":100,
+            fixture("skills",name,{"trigger":"timed","chance":1,"interval_ticks":5,"cooldown_ticks":COOLDOWN,
                 "cooldown_on_start":True,"conditions":[{"type":"health","max":45}],
-                "actions":[{"type":"effect","id":"minecraft:glowing","target":"self","duration":1200,
+                "actions":[{"type":"effect","id":"minecraft:glowing","target":"self","duration":EFFECT_DURATION,
                     "stack":True,"max_amplifier":10}]})
         launcher = root/"server.jar"
         with urllib.request.urlopen("https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.18.6/1.0.3/server/jar",timeout=90) as r, launcher.open("wb") as f:
@@ -110,25 +112,37 @@ def main():
             m=wait(STATE)
             if m[1]!=uuid or m.groups()[2:5]!=("true","true","1"):
                 raise AssertionError("External UUID/tag mismatch: "+str(m.groups()))
-            return int(m[2]), int(m[6])
-        def pulse(expected=0):
-            # Poll real server ticks, not a wall-clock assumption about TPS.
-            deadline=time.monotonic()+30
+            return int(m[2]), int(m[6]), int(m[7])
+        def cast_tick(snapshot):
+            amp,tick,duration=snapshot
+            if amp<0 or not 0<duration<=EFFECT_DURATION:
+                raise AssertionError("Missing timed effect witness")
+            return tick-(EFFECT_DURATION-duration)
+        def next_pulse(previous, last_cast=None):
+            deadline=time.monotonic()+45
             while time.monotonic()<deadline:
-                amp,tick=state()
-                if amp==expected: return tick
-                if amp>expected: raise AssertionError("Duplicate external skill pulse: "+str(amp))
-                time.sleep(.1)
+                snapshot=state()
+                amp,tick,_=snapshot
+                if amp==previous+1:
+                    cast=cast_tick(snapshot)
+                    if last_cast is not None and not COOLDOWN<=cast-last_cast<=COOLDOWN+5:
+                        raise AssertionError(f"Cooldown violated: previous={last_cast} cast={cast} interval={cast-last_cast}")
+                    return cast
+                if amp!=previous:
+                    raise AssertionError("Duplicate or missing timed effect: "+str(snapshot))
+                time.sleep(.2)
             raise AssertionError("Attached timed skill did not execute")
-        def single_window():
-            first=pulse()
-            deadline=time.monotonic()+20
-            while time.monotonic()<deadline:
-                amp,tick=state()
-                if amp!=0: raise AssertionError("Unexpected extra pulse during cooldown")
-                if tick-first>=20: return
-                time.sleep(.1)
-            raise AssertionError("Server ticks did not advance during cooldown")
+        def lifecycle_resume(label, previous, last_cast):
+            snapshot=state()
+            # A transition must actually finish while the old deadline is
+            # still active, otherwise it cannot demonstrate preservation.
+            if snapshot[1]>=last_cast+COOLDOWN:
+                raise AssertionError(label+" transition exceeded active cooldown window")
+            if snapshot[0]!=previous:
+                raise AssertionError(label+" cast before prior cooldown expired: "+str(snapshot))
+            cast=next_pulse(previous,last_cast)
+            print("CMOBS_EXTERNAL_COOLDOWN_PERSISTED",label,last_cast,cast,cast-last_cast,flush=True)
+            return cast
         def stop():
             cmd("save-all flush")
             wait(r"Saved the game",60)
@@ -155,24 +169,14 @@ def main():
             loaded(1)
             assert state()[0]==-1
             state("arm")
-            first=pulse()
-            deadline=time.monotonic()+35
-            while time.monotonic()<deadline:
-                amp,tick=state()
-                if amp>1: raise AssertionError("Duplicate timed effect")
-                if amp==1:
-                    if not 90<=tick-first<=115:
-                        raise AssertionError(f"Expected 100-tick cooldown, observed {tick-first} ticks")
-                    break
-                time.sleep(.1)
-            else: raise AssertionError("Timed skill failed to execute after cooldown")
-            print("CMOBS_EXTERNAL_EXECUTION_COOLDOWN_OK",flush=True)
-            assert state("disarm")[0]==-1
+            first=next_pulse(-1)
+            cast=next_pulse(0,first)
+            print("CMOBS_EXTERNAL_EXECUTION_COOLDOWN_OK",first,cast,flush=True)
+            # Keep the mob eligible and the stacking effect intact throughout
+            # transitions. A reset of either cooldown is now observable.
             cmd("reload")
             wait(r"Sending reload packet to clients",60)
-            state("arm")
-            single_window()
-            assert state("disarm")[0]==-1
+            cast=lifecycle_resume("datapack",1,cast)
             print("CMOBS_EXTERNAL_DATAPACK_RELOAD_OK",flush=True)
             cmd("save-all flush")
             wait(r"Saved the game",60)
@@ -182,17 +186,12 @@ def main():
             cmd("forceload add 512 512 559 559")
             wait(r"Marked .*chunk")
             loaded(1)
-            assert state()[0]==-1
-            state("arm")
-            single_window()
-            assert state("disarm")[0]==-1
+            cast=lifecycle_resume("chunk",2,cast)
             print("CMOBS_EXTERNAL_CHUNK_RELOAD_OK",flush=True)
             stop()
             boot("restart")
             loaded(1)
-            assert state()[0]==-1
-            state("arm")
-            single_window()
+            lifecycle_resume("restart",3,cast)
             stop()
             print("CMOBS_EXTERNAL_RESTART_OK",flush=True)
             if {p.name:sha(p) for p in tested}!=runtime_hashes:

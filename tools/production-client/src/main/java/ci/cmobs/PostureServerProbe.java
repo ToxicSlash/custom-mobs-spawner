@@ -183,7 +183,7 @@ public final class PostureServerProbe implements ModInitializer {
                 +mob.getCommandTags().contains("custom_skill_cmobs_ext_pulse")+" "
                 +mob.getCommandTags().contains("cmobs_spawn_integrations_applied")+" "
                 +mob.getCommandTags().stream().filter(tag -> tag.startsWith("custom_skill_cmobs_ext_")).count()+" "
-                +mob.getServer().getTicks());
+                +mob.getWorld().getTime()+" "+(effect==null?0:effect.getDuration()));
         return 1;
     }
 

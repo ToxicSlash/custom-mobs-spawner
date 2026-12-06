@@ -50,6 +50,25 @@ public final class SkillCooldownStateTest {
         state.clear();
         require(!state.isOnCooldown(a, "first"), "reload clears cooldown");
         require(state.trySpellRoll(a, "first", 14, 3), "reload clears spell roll");
+        // Mob deadlines are independent of transient player/roll state. Save
+        // before expiry, restore at a later world tick, and keep exact boundary.
+        var first = new net.minecraft.util.Identifier("cmobs", "first");
+        var other = new net.minecraft.util.Identifier("cmobs", "other");
+        MobSkillCooldowns mob = new MobSkillCooldowns();
+        mob.apply(first, 100, 30, 100);
+        mob.applyGlobal(105, 1);
+        var saved = mob.write(110);
+        var restored = MobSkillCooldowns.read(saved);
+        require(restored.blocked(other, 129), "global deadline survived serialization");
+        require(!restored.blocked(other, 130), "global deadline expires exactly");
+        require(restored.blocked(first, 199), "skill deadline survived unload/restart");
+        require(!restored.blocked(first, 200), "skill deadline expires exactly");
+        require(restored.write(200).isEmpty(), "expired deadlines not retained on disk");
+        require(!MobSkillCooldowns.read(new net.minecraft.nbt.NbtCompound()).blocked(first, 100), "old save no cooldown");
+        mob.apply(first, 201, 0, 10);
+        mob.apply(first, 202, 0, 1);
+        require(!mob.blocked(first, 203), "individual overwrite semantics");
+        require(mob.write(300).isEmpty(), "expired owners need no global storage");
         System.out.println("CMOBS_SKILL_COOLDOWN_STATE_OK");
     }
 }

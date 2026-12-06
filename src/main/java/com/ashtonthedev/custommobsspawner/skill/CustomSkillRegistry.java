@@ -718,7 +718,9 @@ public final class CustomSkillRegistry {
             return;
         }
         UUID uuid = entity.getUuid();
-        COOLDOWNS.applyGlobal(uuid, ticks);
+        if (!(entity.getWorld() instanceof ServerWorld world)) return;
+        if (entity instanceof PlayerEntity) COOLDOWNS.applyGlobal(uuid, ticks);
+        else ((MobSkillCooldownOwner) entity).cmobs$getMobSkillCooldowns(true).applyGlobal(world.getTime(), ticks);
     }
 
     public static void cancelFor(LivingEntity entity) {
@@ -1588,11 +1590,21 @@ public final class CustomSkillRegistry {
         if (SCHEDULER.hasPending(new PendingSkillKey(uuid, skill.id()))) {
             return true;
         }
-        return COOLDOWNS.isOnCooldown(uuid, skill.id());
+        if (entity instanceof PlayerEntity) return COOLDOWNS.isOnCooldown(uuid, skill.id());
+        MobSkillCooldowns state = ((MobSkillCooldownOwner) entity).cmobs$getMobSkillCooldowns(false);
+        return state != null && state.blocked(skill.id(), entity.getWorld().getTime());
     }
 
     private static void applyCooldowns(LivingEntity entity, CustomSkillDefinition skill) {
-        COOLDOWNS.apply(entity.getUuid(), skill.id(), skill.globalCooldownTicks(), effectiveCooldownTicks(skill));
+        if (entity instanceof PlayerEntity) {
+            COOLDOWNS.apply(entity.getUuid(), skill.id(), skill.globalCooldownTicks(), effectiveCooldownTicks(skill));
+        } else if (entity.getWorld() instanceof ServerWorld world) {
+            int global = skill.globalCooldownTicks(), individual = effectiveCooldownTicks(skill);
+            if (global > 0 || individual > 0) {
+                ((MobSkillCooldownOwner) entity).cmobs$getMobSkillCooldowns(true)
+                        .apply(skill.id(), world.getTime(), global, individual);
+            }
+        }
     }
 
     private static int effectiveCooldownTicks(CustomSkillDefinition skill) {

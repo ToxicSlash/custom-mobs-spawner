@@ -34,12 +34,44 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(LivingEntity.class)
-public abstract class LivingEntityMixin implements com.ashtonthedev.custommobsspawner.effect.CombustionAttribution {
+public abstract class LivingEntityMixin implements com.ashtonthedev.custommobsspawner.effect.CombustionAttribution,
+        com.ashtonthedev.custommobsspawner.skill.MobSkillCooldownOwner {
     private static final Identifier MORE_RPG_CLASSES_RAGE_MODIFIER =
             new Identifier("more_rpg_classes", "rage_modifier");
     private static final int MANA_REFUND_ON_MOB_KILL = 8;
     private static final long SPELL_RAGE_COOLDOWN_TICKS = 10L;
     private static final Map<UUID, Long> SPELL_RAGE_COOLDOWNS = new ConcurrentHashMap<>();
+
+    @org.spongepowered.asm.mixin.Unique
+    private com.ashtonthedev.custommobsspawner.skill.MobSkillCooldowns cmobs$mobSkillCooldowns;
+
+    @Override
+    public com.ashtonthedev.custommobsspawner.skill.MobSkillCooldowns cmobs$getMobSkillCooldowns(boolean create) {
+        if (create && cmobs$mobSkillCooldowns == null)
+            cmobs$mobSkillCooldowns = new com.ashtonthedev.custommobsspawner.skill.MobSkillCooldowns();
+        return cmobs$mobSkillCooldowns;
+    }
+
+    @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
+    private void cmobs$writeMobCooldowns(net.minecraft.nbt.NbtCompound nbt, CallbackInfo ci) {
+        LivingEntity entity = (LivingEntity)(Object)this;
+        if (entity instanceof PlayerEntity || entity.getWorld().isClient || cmobs$mobSkillCooldowns == null) return;
+        var saved = cmobs$mobSkillCooldowns.write(entity.getWorld().getTime());
+        if (!saved.isEmpty()) nbt.put("CMobsSkillCooldownsV1", saved);
+        else {
+            nbt.remove("CMobsSkillCooldownsV1");
+            cmobs$mobSkillCooldowns = null;
+        }
+    }
+
+    @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
+    private void cmobs$readMobCooldowns(net.minecraft.nbt.NbtCompound nbt, CallbackInfo ci) {
+        LivingEntity entity = (LivingEntity)(Object)this;
+        if (entity instanceof PlayerEntity || entity.getWorld().isClient) return;
+        cmobs$mobSkillCooldowns = nbt.contains("CMobsSkillCooldownsV1", net.minecraft.nbt.NbtElement.COMPOUND_TYPE)
+                ? com.ashtonthedev.custommobsspawner.skill.MobSkillCooldowns.read(nbt.getCompound("CMobsSkillCooldownsV1"))
+                : null;
+    }
 
     private float customMobsSpawner$healthAndAbsorptionBeforeDamage;
     @org.spongepowered.asm.mixin.Unique
