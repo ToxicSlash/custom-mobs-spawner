@@ -258,11 +258,12 @@ jobs:
         id: probe
         run: '"%PYTHON_EXE%" tools/smoke_client.py --build-probe'
       - name: Production client title screen and framebuffer probe
-        if: ${{ !contains(github.event.head_commit.message, '[cmobs-ftb]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[cmobs-ftb]') && !contains(github.event.head_commit.message, '[cmobs-gems]') }}
         run: '"%PYTHON_EXE%" tools/smoke_client.py'
       - name: Dedicated two-client posture core regression
         if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
         env:
+          CMOBS_GEMS_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems]') && '1' || '0' }}
           CMOBS_FTB_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ftb]') && '1' || '0' }}
         run: '"%PYTHON_EXE%" tools/smoke_multiplayer.py'
       - uses: actions/upload-artifact@v4

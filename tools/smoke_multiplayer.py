@@ -18,9 +18,11 @@ from smoke_server import ROOT, OUT, resolve
 from smoke_client import gradle, verified_probe
 from prepare_ci import metadata, sha
 from ftb_fixture import run_ftb
+from evolved_gem_fixture import run_evolved_gems
 
 def main():
     ftb_only = os.environ.get("CMOBS_FTB_ONLY") == "1"
+    gems_only = os.environ.get("CMOBS_GEMS_ONLY") == "1"
     if ftb_only and os.environ.get("CMOBS_PROFILE") != "combat":
         raise RuntimeError("FTB targeted fixture requires the installed combat profile")
     evidence = OUT / "multiplayer"
@@ -88,6 +90,13 @@ def main():
                 "tags": ["cmobs_ci_skill_target"], "health": 100,
                 "attributes": [{"id": "minecraft:generic.max_health", "base": 100}],
                 "nbt": "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
+        if gems_only:
+            for name in ("primary","nearby","friendly"):
+                fixture("custom_mobs","evolved_"+name,{
+                    "entity":"minecraft:sheep" if name=="friendly" else "minecraft:husk",
+                    "tags":["cmobs_ci_evolved", "cmobs_ci_evolved_"+name],
+                    "health":100,"attributes":[{"id":"minecraft:generic.max_health","base":100}],
+                    "nbt":"{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
         launcher = server_dir / "server.jar"
         with urllib.request.urlopen("https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.18.6/1.0.3/server/jar", timeout=90) as r, launcher.open("wb") as file:
             shutil.copyfileobj(r, file)
@@ -263,6 +272,11 @@ def main():
             def ftb_client(label):
                 (coord / "phase.txt").write_text(label)
                 wait_files([coord / (label+"-CMobsA.ok")], 30)
+            if gems_only:
+                run_evolved_gems(cmd,wait_log)
+                stop_fixture()
+                print("CMOBS_EVOLVED_GEMS_TARGETED_OK",flush=True)
+                return
             if ftb_only:
                 run_ftb(cmd, wait_log, ftb_client)
                 stop_fixture()

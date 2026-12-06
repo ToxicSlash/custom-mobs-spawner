@@ -681,6 +681,68 @@ public final class PostureServerProbe implements ModInitializer {
                         System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
                     } finally { ally.setHealth(original); }
                 }
+                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial" -> {
+                    String family = switch(action) {
+                        case "evolvedstorm", "evolvedradial" -> "citrine";
+                        case "evolvedmagma" -> "topaz";
+                        default -> "tanzanite";
+                    };
+                    int tier = action.equals("evolvedradial") ? 3 : 5;
+                    Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");
+                    Class<?> actionClass = Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
+                    Object release = java.util.Arrays.stream(actionClass.getEnumConstants())
+                            .filter(value -> value.toString().equals("RELEASE")).findFirst().orElseThrow();
+                    Identifier id = new Identifier("cmobs","sword_finisher");
+                    var sword = new ItemStack(Items.IRON_SWORD);
+                    var sockets = new net.minecraft.nbt.NbtList();
+                    var gem = Registries.ITEM.get(new Identifier("smitherz","t"+tier+"_"+family));
+                    if(gem==Items.AIR) throw new IllegalStateException("Missing installed gem "+family);
+                    sockets.add(new ItemStack(gem).writeNbt(new NbtCompound()));
+                    sword.getOrCreateNbt().putInt("GemSlots",1);
+                    sword.getOrCreateNbt().put("Gems",sockets);
+                    player.setStackInHand(Hand.MAIN_HAND,sword);
+                    Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");
+                    combo.getMethod("reset",ServerPlayerEntity.class).invoke(null,player);
+                    StatusEffect flow = Registries.STATUS_EFFECT.get(new Identifier("cmobs","flow"));
+                    player.addStatusEffect(new StatusEffectInstance(flow,200,4));
+                    combo.getMethod("increment",ServerPlayerEntity.class,int.class).invoke(null,player,8);
+                    if(!(boolean)registry.getMethod("canAttemptSpellCast",ServerPlayerEntity.class,Identifier.class).invoke(null,player,id))
+                        throw new IllegalStateException("Expected eligible real finisher "+family);
+                    if(action.equals("evolvedfrost")) {
+                        living.addStatusEffect(new StatusEffectInstance(Registries.STATUS_EFFECT.get(
+                            new Identifier("cmobs","soulchill")),200,2),player);
+                    }
+                    helper.getMethod("performSpell",net.minecraft.world.World.class,PlayerEntity.class,
+                        Identifier.class,List.class,actionClass,float.class)
+                        .invoke(null,player.getWorld(),player,id,List.of(player),release,1f);
+                    if((int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)!=0 || player.hasStatusEffect(flow))
+                        throw new IllegalStateException("Actual finisher did not spend combo/Flow");
+                    System.out.println("CMOBS_EVOLVED_RELEASE "+action+" "+player.getServer().getTicks());
+                }
+                case "evolvedsnapshot" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    var pulses=(Map<?,?>)getField(finishers,"PULSES",null);
+                    var bombs=(Map<?,?>)getField(finishers,"BOMBS",null);
+                    Object pending=bombs.get(player.getUuid());
+                    int bombCount=pending instanceof List<?> list ? list.size():0;
+                    boolean storm=false,radial=false,topaz=false;
+                    for(Object key:pulses.keySet()) {
+                        if(!player.getUuid().equals(getField(key.getClass(),"owner",key))) continue;
+                        String family=(String)getField(key.getClass(),"family",key);
+                        storm |= family.equals("thunderstorm");
+                        radial |= family.equals("citrine");
+                        topaz |= family.equals("topaz");
+                    }
+                    int combo=(int)Class.forName(PREFIX+"combat.ComboHandler")
+                        .getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player);
+                    System.out.println("CMOBS_EVOLVED_STATE "+living.getUuid()+" "+living.getHealth()+" "
+                        +living.hasStatusEffect(StatusEffects.SLOWNESS)+" "
+                        +living.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","combustion")))+" "
+                        +living.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","soulchill")))+" "
+                        +living.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","vulnerable")))+" "
+                        +player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","kindle")))+" "
+                        +storm+" "+radial+" "+topaz+" "+bombCount+" "+combo+" "+player.getServer().getTicks());
+                }
                 case "realrelease" -> {
                     Class<?> helper = Class.forName("net.spell_engine.internals.SpellHelper");
                     Class<?> actionClass = Class.forName("net.spell_engine.internals.casting.SpellCast$Action");
