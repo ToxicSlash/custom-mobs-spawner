@@ -635,7 +635,9 @@ public final class WeaponFinishers {
         if (spell == null) return false;
         var power = SpellPower.getSpellPower(spell.school,player);
         var scaled = new SpellPower.Result(power.school(),Math.max(1,power.baseValue())*multiplier,power.criticalChance(),power.criticalDamage());
-        var context = new SpellHelper.ImpactContext(1,0,mob.getPos(),scaled,SpellHelper.impactTargetingMode(spell));
+        // Spell Engine's second argument is damage falloff, not distance in blocks.
+        // Targets and strength are already bounded by the finisher; zero nullifies all impact damage.
+        var context = new SpellHelper.ImpactContext(1,1,mob.getPos(),scaled,SpellHelper.impactTargetingMode(spell));
         return SpellHelper.performImpacts(player.getServerWorld(),player,mob,player,new SpellInfo(spell,id),context,false);
     }
 
