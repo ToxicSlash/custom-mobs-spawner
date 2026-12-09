@@ -273,7 +273,7 @@ def main():
                 (coord / "phase.txt").write_text(label)
                 wait_files([coord / (label+"-CMobsA.ok")], 30)
             if gems_only:
-                run_evolved_gems(cmd,wait_log)
+                run_evolved_gems(cmd,wait_log,remaining_only=os.environ.get("CMOBS_GEMS_NEXT") == "1")
                 stop_fixture()
                 print("CMOBS_EVOLVED_GEMS_TARGETED_OK",flush=True)
                 return

@@ -681,10 +681,11 @@ public final class PostureServerProbe implements ModInitializer {
                         System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
                     } finally { ally.setHealth(original); }
                 }
-                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial" -> {
+                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond" -> {
                     String family = switch(action) {
                         case "evolvedstorm", "evolvedradial" -> "citrine";
                         case "evolvedmagma" -> "topaz";
+                        case "evolveddiamond" -> "diamond";
                         default -> "tanzanite";
                     };
                     int tier = action.equals("evolvedradial") ? 3 : 5;
@@ -718,6 +719,63 @@ public final class PostureServerProbe implements ModInitializer {
                     if((int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)!=0 || player.hasStatusEffect(flow))
                         throw new IllegalStateException("Actual finisher did not spend combo/Flow");
                     System.out.println("CMOBS_EVOLVED_RELEASE "+action+" "+player.getServer().getTicks());
+                }
+                case "evolvedclock" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    var states=(Map<?,?>)getField(finishers,"EVOLUTIONS",null);
+                    Object state=states.get(player.getUuid());
+                    double force=state==null ? 0 : ((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                    System.out.println("CMOBS_EVOLVED_CLOCK "+player.getServer().getTicks()+" "
+                        +player.getAttackCooldownProgress(.5f)+" "+force);
+                }
+                case "evolveddefend", "evolvedreject", "evolvedattack" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    var states=(Map<?,?>)getField(finishers,"EVOLUTIONS",null);
+                    Object state=states.get(player.getUuid());
+                    if(state==null) throw new IllegalStateException("Missing active Juggernaut");
+                    double before=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                    float hp=living.getHealth();
+                    if(action.equals("evolveddefend")) {
+                        player.setStackInHand(Hand.OFF_HAND,new ItemStack(Items.SHIELD));
+                        player.setCurrentHand(Hand.OFF_HAND);
+                        handler.getMethod("armParryBlock",PlayerEntity.class,ItemStack.class)
+                            .invoke(null,player,player.getOffHandStack());
+                        float playerHp=player.getHealth();
+                        float absorption=player.getAbsorptionAmount();
+                        boolean applied;
+                        try {
+                            applied=player.damage(player.getDamageSources().mobAttack(living),12);
+                        } finally { player.stopUsingItem(); }
+                        if(applied || player.getHealth()!=playerHp || player.getAbsorptionAmount()!=absorption
+                            || !contains("PARRY_COUNTER_WINDOWS",player.getUuid()))
+                            throw new IllegalStateException("Real parry failed");
+                        double after=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                        if(!(after>before && after<=40))
+                            throw new IllegalStateException("Real parry failed to store bounded force: "+before+" -> "+after);
+                        System.out.println("CMOBS_JUGGERNAUT_DEFENCE_OK "+before+" "+after);
+                    } else {
+                        if(before<=0 || player.getAttackCooldownProgress(.5f)<.99f)
+                            throw new IllegalStateException("Expected charged, ready primary attack");
+                        if(action.equals("evolvedreject")) {
+                            boolean invulnerable=living.isInvulnerable();
+                            try {
+                                living.setInvulnerable(true);
+                                player.attack(living);
+                            } finally {living.setInvulnerable(invulnerable);}
+                            double after=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                            if(living.getHealth()!=hp || after!=before)
+                                throw new IllegalStateException("Rejected primary consumed charge or damaged target");
+                            System.out.println("CMOBS_JUGGERNAUT_REJECT_OK "+after);
+                        } else {
+                            // Observe native melee health loss; do not invoke the finisher's
+                            // damage modifier or onMeleeHit manually as in the older probe.
+                            player.attack(living);
+                            double after=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                            if(!(living.getHealth()<hp) || after!=0)
+                                throw new IllegalStateException("Accepted primary did not damage and consume charge");
+                            System.out.println("CMOBS_JUGGERNAUT_PRIMARY_OK "+(hp-living.getHealth())+" "+before+" "+after);
+                        }
+                    }
                 }
                 case "evolvedsnapshot" -> {
                     Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");

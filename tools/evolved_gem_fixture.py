@@ -4,7 +4,7 @@ import time
 
 PATTERN = r"CMOBS_EVOLVED_STATE ([0-9a-f-]{36}) ([\d.]+) " + " ".join(["(true|false)"]*8) + r" (\d+) (\d+) (\d+)"
 
-def run_evolved_gems(cmd, wait):
+def run_evolved_gems(cmd, wait, remaining_only=False):
     def invoke(action,target="primary"):
         cmd(f"cmobs_ci_skill CMobsA @e[tag=cmobs_ci_evolved_{target},limit=1] {action}")
     def snapshot(target="primary"):
@@ -38,49 +38,82 @@ def run_evolved_gems(cmd, wait):
     def release(action):
         invoke(action)
         return int(wait(r"CMOBS_EVOLVED_RELEASE "+action+r" (\d+)",30)[1])
+    def clock():
+        # The connected caster is a stable witness even if an effect kills all mobs.
+        cmd("cmobs_ci_skill CMobsA CMobsA evolvedclock")
+        match=wait(r"CMOBS_EVOLVED_CLOCK (\d+) ([\d.]+) ([\d.]+)",30)
+        return int(match[1]),float(match[2]),float(match[3])
     def cooldown(start):
         end=time.monotonic()+40
         while time.monotonic()<end:
-            if snapshot()["tick"]>=start+245: return
+            if clock()[0]>=start+245: return
             time.sleep(.5)
         raise AssertionError("Shared finisher cooldown did not elapse")
+    def ready_charged():
+        end=time.monotonic()+4
+        while time.monotonic()<end:
+            _,ready,force=clock()
+            if ready>=.99 and force>0: return
+            time.sleep(.1)
+        raise AssertionError("Charged melee attack did not become ready")
     def friendly_untouched():
         s=snapshot("friendly")
         if s["hp"]!=100 or any(s[k] for k in ("slow","combustion","chill","vulnerable")):
             raise AssertionError("Non-hostile control affected: "+str(s))
     cmd("gamerule doMobSpawning false")
+    if not remaining_only:
+        setup()
+        start=release("evolvedradial")
+        s=wait_state(lambda s:s["radial"] and s["slow"] and s["hp"]<100)
+        if s["storm"]: raise AssertionError("Tier III started Tier V storm")
+        friendly_untouched()
+        print("CMOBS_OVERLOAD_ACTUAL_IMPACT_OK",s,flush=True)
+        cooldown(start)
+        setup()
+        start=release("evolvedstorm")
+        s=wait_state(lambda s:s["storm"] and s["slow"] and s["hp"]<100)
+        if s["radial"]: raise AssertionError("Tier V retained Tier III pulse")
+        secondary=wait_state(lambda s:s["slow"] and s["hp"]<100,"nearby")
+        friendly_untouched()
+        print("CMOBS_THUNDERSTORM_ACTUAL_IMPACT_OK",s,secondary,flush=True)
+        cooldown(start)
+        setup()
+        start=release("evolvedmagma")
+        # Both hostile targets are behind the caster, outside the initial forward
+        # flame-wave cone. Record pending bombs before an actual landing.
+        s=wait_state(lambda s:s["topaz"] and s["bombs"]>0)
+        if s["hp"]!=100 or s["bombs"]>6:
+            raise AssertionError("Bomb damaged before landing or exceeded cap: "+str(s))
+        hit=wait_state(lambda s:s["hp"]<100 and s["combustion"] and s["kindle"])
+        if hit["tick"]-s["tick"]<1: raise AssertionError("No delayed impact")
+        friendly_untouched()
+        print("CMOBS_MAGMA_ACTUAL_LANDING_OK",s,hit,flush=True)
+        cooldown(start)
     setup()
-    start=release("evolvedradial")
-    s=wait_state(lambda s:s["radial"] and s["slow"] and s["hp"]<100)
-    if s["storm"]: raise AssertionError("Tier III started Tier V storm")
-    friendly_untouched()
-    print("CMOBS_OVERLOAD_ACTUAL_IMPACT_OK",s,flush=True)
-    cooldown(start)
-    setup()
-    start=release("evolvedstorm")
-    s=wait_state(lambda s:s["storm"] and s["slow"] and s["hp"]<100)
-    if s["radial"]: raise AssertionError("Tier V retained Tier III pulse")
-    secondary=wait_state(lambda s:s["slow"] and s["hp"]<100,"nearby")
-    friendly_untouched()
-    print("CMOBS_THUNDERSTORM_ACTUAL_IMPACT_OK",s,secondary,flush=True)
-    cooldown(start)
-    setup()
-    start=release("evolvedmagma")
-    # Both hostile targets are behind the caster, outside the initial forward
-    # flame-wave cone. Record pending bombs before an actual landing.
-    s=wait_state(lambda s:s["topaz"] and s["bombs"]>0)
-    if s["hp"]!=100 or s["bombs"]>6:
-        raise AssertionError("Bomb damaged before landing or exceeded cap: "+str(s))
-    hit=wait_state(lambda s:s["hp"]<100 and s["combustion"] and s["kindle"])
-    if hit["tick"]-s["tick"]<1: raise AssertionError("No delayed impact")
-    friendly_untouched()
-    print("CMOBS_MAGMA_ACTUAL_LANDING_OK",s,hit,flush=True)
-    cooldown(start)
-    setup()
-    release("evolvedfrost")
+    start=release("evolvedfrost")
     s=wait_state(lambda s:s["hp"]<100 and s["vulnerable"] and not s["chill"])
     neighbor=wait_state(lambda s:s["chill"],"nearby")
     if neighbor["hp"]!=100: raise AssertionError("Avalanche recursively shattered same cast")
     friendly_untouched()
     print("CMOBS_AVALANCHE_ACTUAL_PROPAGATION_OK",s,neighbor,flush=True)
+    cooldown(start)
+    setup()
+    start=release("evolveddiamond")
+    # Observe the delayed release before the defensive hit.
+    end=time.monotonic()+5
+    while time.monotonic()<end:
+        if clock()[0]>=start+20: break
+        time.sleep(.1)
+    else: raise AssertionError("Finisher release tick did not advance")
+    invoke("evolveddefend","nearby")
+    wait(r"CMOBS_JUGGERNAUT_DEFENCE_OK",30)
+    ready_charged()
+    invoke("evolvedreject")
+    wait(r"CMOBS_JUGGERNAUT_REJECT_OK",30)
+    ready_charged()
+    invoke("evolvedattack")
+    wait(r"CMOBS_JUGGERNAUT_PRIMARY_OK",30)
+    if clock()[2]!=0: raise AssertionError("Accepted melee retained stored force")
+    friendly_untouched()
+    print("CMOBS_JUGGERNAUT_REAL_PIPELINE_OK",flush=True)
     cmd("kill @e[tag=cmobs_ci_evolved]")

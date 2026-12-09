@@ -263,6 +263,7 @@ jobs:
       - name: Dedicated two-client posture core regression
         if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
         env:
+          CMOBS_GEMS_NEXT: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems-next]') && '1' || '0' }}
           CMOBS_GEMS_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems]') && '1' || '0' }}
           CMOBS_FTB_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ftb]') && '1' || '0' }}
         run: '"%PYTHON_EXE%" tools/smoke_multiplayer.py'
