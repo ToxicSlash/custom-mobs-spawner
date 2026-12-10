@@ -221,6 +221,14 @@ def main():
             skilled("spell_impact", "spell_impact")
             skilled("spell_target")
             skilled("spell_far")
+            # Native Spell Engine impact without the separate fixed-damage path.
+            skill("native_spell_impact", "when_hurt", [{"type": "spell_engine_impact",
+                  "spell": "cmobs_ci:impact_test", "radius": 4, "target": "target",
+                  "flat_damage": 6, "spell_power_scale": 0, "play_release_effects": False}], cooldown_ticks=100)
+            skilled("native_spell_impact", "native_spell_impact")
+            # Hostile targets are valid for native area-damage relation rules.
+            mob_fixture("native_spell_target", "minecraft:husk", 100)
+            mob_fixture("native_spell_far", "minecraft:husk", 100)
             skill("telegraph", "when_hurt", [effect("haste")],
                   telegraph=[{"delay_ticks": 0, "actions": [effect("glowing")]},
                              {"delay_ticks": 20, "actions": [effect("speed")]}], cooldown_ticks=100)
@@ -503,6 +511,21 @@ def main():
                 except (AssertionError, RuntimeError) as exc:
                     errors.append("Spell Engine impact: " + str(exc))
                     print("CMOBS_SKILL_TEST_FAILED spell_engine", exc, flush=True)
+                try:
+                    spawn_at("native_spell_impact", 2, 240, 2)
+                    spawn_at("native_spell_target", 5, 240, 2)
+                    spawn_at("native_spell_far", 9, 240, 2)
+                    hurt("native_spell_impact", 1, "native_spell_target")
+                    cmd("data get entity @e[tag=cmobs_ci_native_spell_target,limit=1] Health")
+                    line = wait(r"following entity data: ([\d.]+)f|No entity was found", 20)
+                    match = re.search(r"following entity data: ([\d.]+)f", line)
+                    if not match or not 0 < float(match[1]) < 100:
+                        raise AssertionError("Native Spell Engine impact did not damage hostile target: " + line)
+                    hp("native_spell_far", 100)
+                    print("CMOBS_NATIVE_SPELL_IMPACT_OK", match[1], flush=True)
+                except (AssertionError, RuntimeError) as exc:
+                    errors.append("native Spell Engine impact: " + str(exc))
+                    print("CMOBS_SKILL_TEST_FAILED native_spell_engine", exc, flush=True)
                 try:
                     spawn_at("telegraph", 2, 250, 2)
                     hurt("telegraph", 1)

@@ -519,7 +519,9 @@ public final class ModStatusEffects {
         if (spell == null) return;
         SpellInfo spellInfo = new SpellInfo(spell,spellId);
         Vec3d position = origin.getPos();
-        SpellHelper.ImpactContext context = new SpellHelper.ImpactContext(1,0,position,
+        // The explosion already owns its radius and damage calculation; a
+        // zero distance multiplier silently cancels the native spell damage.
+        SpellHelper.ImpactContext context = new SpellHelper.ImpactContext(1,1,position,
             combustionSpellPower(owner,spell,amplifier),SpellHelper.impactTargetingMode(spell));
         double radius = Math.min(6,spell.range > 0 ? spell.range : COMBUSTION_FALLBACK_RADIUS);
         var targets = world.getEntitiesByClass(LivingEntity.class,origin.getBoundingBox().expand(radius),

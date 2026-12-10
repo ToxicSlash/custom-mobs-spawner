@@ -3500,9 +3500,13 @@ public final class CustomSkillRegistry {
         Spell spell = adjustedSpell(registrySpell, action);
         SpellInfo spellInfo = new SpellInfo(spell, spellId);
         Vec3d position = origin.getPos();
+        // The second ImpactContext argument is a multiplier, not a distance.
+        // Explicit damage_override already has its own exact damage call below;
+        // retain its legacy zero native multiplier to avoid a duplicate hit.
+        float impactScale = action.has("damage_override") ? 0.0F : 1.0F;
         SpellHelper.ImpactContext impactContext = new SpellHelper.ImpactContext(
                 action.has("channel") ? action.get("channel").getAsFloat() : 1.0F,
-                0.0F,
+                impactScale,
                 position,
                 spellPower(caster, spell, action),
                 SpellHelper.impactTargetingMode(spell)
