@@ -681,11 +681,12 @@ public final class PostureServerProbe implements ModInitializer {
                         System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
                     } finally { ally.setHealth(original); }
                 }
-                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond" -> {
+                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond", "evolvedgrowth" -> {
                     String family = switch(action) {
                         case "evolvedstorm", "evolvedradial" -> "citrine";
                         case "evolvedmagma" -> "topaz";
                         case "evolveddiamond" -> "diamond";
+                        case "evolvedgrowth" -> "emerald";
                         default -> "tanzanite";
                     };
                     int tier = action.equals("evolvedradial") ? 3 : 5;
@@ -696,10 +697,12 @@ public final class PostureServerProbe implements ModInitializer {
                     Identifier id = new Identifier("cmobs","sword_finisher");
                     var sword = new ItemStack(Items.IRON_SWORD);
                     var sockets = new net.minecraft.nbt.NbtList();
-                    var gem = Registries.ITEM.get(new Identifier("smitherz","t"+tier+"_"+family));
-                    if(gem==Items.AIR) throw new IllegalStateException("Missing installed gem "+family);
-                    sockets.add(new ItemStack(gem).writeNbt(new NbtCompound()));
-                    sword.getOrCreateNbt().putInt("GemSlots",1);
+                    for(String socketFamily:action.equals("evolvedgrowth")?List.of("emerald","ruby"):List.of(family)) {
+                        var gem = Registries.ITEM.get(new Identifier("smitherz","t"+tier+"_"+socketFamily));
+                        if(gem==Items.AIR) throw new IllegalStateException("Missing installed gem "+socketFamily);
+                        sockets.add(new ItemStack(gem).writeNbt(new NbtCompound()));
+                    }
+                    sword.getOrCreateNbt().putInt("GemSlots",sockets.size());
                     sword.getOrCreateNbt().put("Gems",sockets);
                     player.setStackInHand(Hand.MAIN_HAND,sword);
                     Class<?> combo = Class.forName(PREFIX+"combat.ComboHandler");
@@ -742,17 +745,19 @@ public final class PostureServerProbe implements ModInitializer {
                             .invoke(null,player,player.getOffHandStack());
                         float playerHp=player.getHealth();
                         float absorption=player.getAbsorptionAmount();
-                        boolean applied;
                         try {
-                            applied=player.damage(player.getDamageSources().mobAttack(living),12);
+                            boolean applied=player.damage(player.getDamageSources().mobAttack(living),12);
+                            // Releasing the shield normally consumes the parry counter.
+                            // Observe it while the shield is still active.
+                            boolean counter=contains("PARRY_COUNTER_WINDOWS",player.getUuid());
+                            double after=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
+                            if(applied || player.getHealth()!=playerHp || player.getAbsorptionAmount()!=absorption
+                                || !counter || !(after>before && after<=40))
+                                throw new IllegalStateException("Real parry witness: applied="+applied
+                                    +" health="+playerHp+"->"+player.getHealth()+" absorption="+absorption+"->"+player.getAbsorptionAmount()
+                                    +" counter="+counter+" force="+before+"->"+after);
+                            System.out.println("CMOBS_JUGGERNAUT_DEFENCE_OK "+before+" "+after);
                         } finally { player.stopUsingItem(); }
-                        if(applied || player.getHealth()!=playerHp || player.getAbsorptionAmount()!=absorption
-                            || !contains("PARRY_COUNTER_WINDOWS",player.getUuid()))
-                            throw new IllegalStateException("Real parry failed");
-                        double after=((Number)getField(state.getClass(),"storedForce",state)).doubleValue();
-                        if(!(after>before && after<=40))
-                            throw new IllegalStateException("Real parry failed to store bounded force: "+before+" -> "+after);
-                        System.out.println("CMOBS_JUGGERNAUT_DEFENCE_OK "+before+" "+after);
                     } else {
                         if(before<=0 || player.getAttackCooldownProgress(.5f)<.99f)
                             throw new IllegalStateException("Expected charged, ready primary attack");
@@ -776,6 +781,32 @@ public final class PostureServerProbe implements ModInitializer {
                             System.out.println("CMOBS_JUGGERNAUT_PRIMARY_OK "+(hp-living.getHealth())+" "+before+" "+after);
                         }
                     }
+                }
+                case "evolvedgrowthhit" -> {
+                    StatusEffect entangled=Registries.STATUS_EFFECT.get(new Identifier("cmobs","entangled"));
+                    var nearby=player.getServerWorld().getEntitiesByClass(LivingEntity.class,living.getBoundingBox().expand(3),
+                        entity->entity.getCommandTags().contains("cmobs_ci_evolved_nearby") && entity.isAlive());
+                    if(nearby.size()!=1 || !living.hasStatusEffect(entangled) || nearby.get(0).hasStatusEffect(entangled))
+                        throw new IllegalStateException("Expected marked primary and fresh unmarked nearby mob");
+                    LivingEntity peer=nearby.get(0);
+                    Class<?> posture=Class.forName(PREFIX+"combat.MobPostureHandler");
+                    Map<?,?> damage=(Map<?,?>)getField(posture,"POSTURE_DAMAGE",null);
+                    Map<?,?> stagger=(Map<?,?>)getField(posture,"STAGGER_WINDOWS",null);
+                    if(damage.containsKey(peer.getUuid()) || stagger.containsKey(peer.getUuid()))
+                        throw new IllegalStateException("Fresh splash control already has posture state");
+                    player.removeStatusEffect(StatusEffects.ABSORPTION);
+                    player.setAbsorptionAmount(0);
+                    player.setHealth(player.getMaxHealth()-1);
+                    float before=player.getHealth(), hp=living.getHealth();
+                    player.attack(living);
+                    Number splash=(Number)damage.get(peer.getUuid());
+                    if(living.getHealth()>=hp || player.getHealth()<=before || player.getAbsorptionAmount()<=0
+                        || !peer.hasStatusEffect(entangled))
+                        throw new IllegalStateException("Wildgrowth hit/heal/overflow/spread missing: "+living.getHealth()
+                            +" "+player.getHealth()+" "+player.getAbsorptionAmount()+" "+peer.hasStatusEffect(entangled));
+                    if((splash==null || splash.doubleValue()<=0) && !stagger.containsKey(peer.getUuid()))
+                        throw new IllegalStateException("Stampede did not apply nearby posture damage");
+                    System.out.println("CMOBS_WILDGROWTH_STAMPEDE_OK "+player.getHealth()+" "+player.getAbsorptionAmount()+" "+splash);
                 }
                 case "evolvedsnapshot" -> {
                     Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");

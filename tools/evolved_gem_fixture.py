@@ -89,14 +89,15 @@ def run_evolved_gems(cmd, wait, remaining_only=False):
         friendly_untouched()
         print("CMOBS_MAGMA_ACTUAL_LANDING_OK",s,hit,flush=True)
         cooldown(start)
-    setup()
-    start=release("evolvedfrost")
-    s=wait_state(lambda s:s["hp"]<100 and s["vulnerable"] and not s["chill"])
-    neighbor=wait_state(lambda s:s["chill"],"nearby")
-    if neighbor["hp"]!=100: raise AssertionError("Avalanche recursively shattered same cast")
-    friendly_untouched()
-    print("CMOBS_AVALANCHE_ACTUAL_PROPAGATION_OK",s,neighbor,flush=True)
-    cooldown(start)
+    if not remaining_only:
+        setup()
+        start=release("evolvedfrost")
+        s=wait_state(lambda s:s["hp"]<100 and s["vulnerable"] and not s["chill"])
+        neighbor=wait_state(lambda s:s["chill"],"nearby")
+        if neighbor["hp"]!=100: raise AssertionError("Avalanche recursively shattered same cast")
+        friendly_untouched()
+        print("CMOBS_AVALANCHE_ACTUAL_PROPAGATION_OK",s,neighbor,flush=True)
+        cooldown(start)
     setup()
     start=release("evolveddiamond")
     # Observe the delayed release before the defensive hit.
@@ -116,4 +117,19 @@ def run_evolved_gems(cmd, wait, remaining_only=False):
     if clock()[2]!=0: raise AssertionError("Accepted melee retained stored force")
     friendly_untouched()
     print("CMOBS_JUGGERNAUT_REAL_PIPELINE_OK",flush=True)
+    cooldown(start)
+    setup()
+    # Keep one nearby target out of the initial release; summon its replacement
+    # only after the real release to distinguish Wildgrowth from base Bloom.
+    cmd("kill @e[tag=cmobs_ci_evolved_nearby]")
+    start=release("evolvedgrowth")
+    end=time.monotonic()+5
+    while time.monotonic()<end:
+        tick,ready,_=clock()
+        if tick>=start+20 and ready>=.99: break
+        time.sleep(.1)
+    else: raise AssertionError("Growth finisher did not become ready")
+    summon("nearby",-3,2)
+    invoke("evolvedgrowthhit")
+    wait(r"CMOBS_WILDGROWTH_STAMPEDE_OK",30)
     cmd("kill @e[tag=cmobs_ci_evolved]")
