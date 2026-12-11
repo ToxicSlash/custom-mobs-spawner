@@ -41,6 +41,17 @@ public final class MobPostureHandler {
     private MobPostureHandler() {
     }
 
+    public static void stopped() {
+        POSTURE_DAMAGE.clear();
+        REGEN_DELAYS.clear();
+        STAGGER_WINDOWS.clear();
+        STAGGER_COOLDOWNS.clear();
+        LAST_POSTURE_SYNC.clear();
+        LAST_POSTURE_SYNC_ENTITY_IDS.clear();
+        LAST_POSTURE_SYNC_TIMES.clear();
+        POSTURE_DISPLAY_UNTIL.clear();
+    }
+
     public static void applyPlayerDamage(LivingEntity entity, DamageSource source, float amount) {
         PlayerEntity player = playerDamageSource(source);
         if (entity.getWorld().isClient() || !hasPosture(entity) || player == null) {
@@ -144,19 +155,7 @@ public final class MobPostureHandler {
         tickDisplayedPosture(server);
         for (UUID uuid : POSTURE_DAMAGE.keySet()) {
             LivingEntity entity = getLivingEntity(server, uuid);
-            if (entity == null || !entity.isAlive()) {
-                syncPosture(server, uuid, false);
-                POSTURE_DAMAGE.remove(uuid);
-                REGEN_DELAYS.remove(uuid);
-                STAGGER_WINDOWS.remove(uuid);
-                STAGGER_COOLDOWNS.remove(uuid);
-                LAST_POSTURE_SYNC.remove(uuid);
-                LAST_POSTURE_SYNC_ENTITY_IDS.remove(uuid);
-                LAST_POSTURE_SYNC_TIMES.remove(uuid);
-                POSTURE_DISPLAY_UNTIL.remove(uuid);
-                continue;
-            }
-            if (!hasPosture(entity)) {
+            if (entity == null || !entity.isAlive() || !hasPosture(entity)) {
                 syncPosture(server, uuid, false);
                 POSTURE_DAMAGE.remove(uuid);
                 REGEN_DELAYS.remove(uuid);
@@ -190,10 +189,12 @@ public final class MobPostureHandler {
     private static void tickDisplayedPosture(MinecraftServer server) {
         long time = server.getOverworld().getTime();
         for (UUID uuid : POSTURE_DISPLAY_UNTIL.keySet()) {
+            // Damaged entities are resolved, validated and synchronized in the
+            // main damage loop below. Do not resolve them twice per server tick.
+            if (POSTURE_DAMAGE.containsKey(uuid)) continue;
             LivingEntity entity = getLivingEntity(server, uuid);
             long displayUntil = POSTURE_DISPLAY_UNTIL.getOrDefault(uuid, Long.MIN_VALUE);
-            boolean hasPostureDamage = POSTURE_DAMAGE.containsKey(uuid);
-            if (entity == null || !entity.isAlive() || !hasPosture(entity) || (!hasPostureDamage && time > displayUntil)) {
+            if (entity == null || !entity.isAlive() || !hasPosture(entity) || time > displayUntil) {
                 syncPosture(server, uuid, false);
                 POSTURE_DISPLAY_UNTIL.remove(uuid);
                 LAST_POSTURE_SYNC.remove(uuid);
@@ -201,14 +202,7 @@ public final class MobPostureHandler {
                 LAST_POSTURE_SYNC_TIMES.remove(uuid);
                 continue;
             }
-            if (isStaggered(entity)) {
-                double postureFraction = hasPostureDamage
-                        ? postureFraction(getPostureHealth(entity), POSTURE_DAMAGE.getOrDefault(uuid, 0.0D))
-                        : 1.0D;
-                syncPosture(entity, postureFraction, true);
-            } else if (!hasPostureDamage) {
-                syncPosture(entity, 1.0D, true);
-            }
+            syncPosture(entity, 1.0D, true);
         }
     }
 
@@ -389,6 +383,7 @@ public final class MobPostureHandler {
     }
 
     private static void sendPostureSync(ServerPlayerEntity player, int entityId, float postureFraction, boolean showPosture, boolean staggered, float staggerDamageFraction, boolean vulnerable) {
+        if (!ServerPlayNetworking.canSend(player, MOB_POSTURE_SYNC_PACKET)) return;
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeVarInt(entityId);
         buf.writeByte(Math.max(0, Math.min(100, Math.round(postureFraction * 100.0F))));

@@ -6,6 +6,7 @@ import com.ashtonthedev.custommobsspawner.command.CustomSummonCommand;
 import com.ashtonthedev.custommobsspawner.combat.ModAttributes;
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
 import com.ashtonthedev.custommobsspawner.combat.SpellComboHandler;
+import com.ashtonthedev.custommobsspawner.combat.SpellRageCooldowns;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.compat.BotaniaManaPoolRpgManaCompat;
@@ -84,8 +85,12 @@ public class CustomMobsSpawner implements ModInitializer {
             PlayerParryHandler.invalidatePostureSync(handler.player.getUuid());
             ComboHandler.syncCurrent(handler.player);
         });
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server ->
-                com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.stopped());
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.stopped();
+            MobPostureHandler.stopped();
+            SpellComboHandler.stopped();
+            SpellRageCooldowns.stopped();
+        });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID uuid = handler.player.getUuid();
             com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.disconnected(uuid);
@@ -124,6 +129,7 @@ public class CustomMobsSpawner implements ModInitializer {
             profiler.push("combos");
             try {
                 ComboHandler.tick(server);
+                SpellRageCooldowns.tick(server.getTicks());
                 profiler.swap("skills");
                 CustomSkillRegistry.tickCooldowns(server);
                 profiler.swap("player_posture");

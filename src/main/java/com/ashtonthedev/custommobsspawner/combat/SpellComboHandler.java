@@ -56,6 +56,14 @@ public final class SpellComboHandler {
         }
     }
 
+    public static void stopped() {
+        RECENT_AREA_HITS.clear();
+        LAST_COMBO_GAIN_TICKS.clear();
+        lastCleanupTick = Long.MIN_VALUE;
+        SPELL_IMPACT_DEPTH.remove();
+        COMBO_GAIN_SUPPRESSION_DEPTH.remove();
+    }
+
     public static void clearPlayer(UUID uuid) {
         if (uuid == null) {
             return;

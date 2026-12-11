@@ -1,6 +1,7 @@
 package com.ashtonthedev.custommobsspawner.mixin;
 
 import com.ashtonthedev.custommobsspawner.combat.ComboHandler;
+import com.ashtonthedev.custommobsspawner.combat.SpellRageCooldowns;
 import com.ashtonthedev.custommobsspawner.combat.MeleeAttackContext;
 import com.ashtonthedev.custommobsspawner.combat.PlayerParryHandler;
 import com.ashtonthedev.custommobsspawner.combat.MobPostureHandler;
@@ -29,9 +30,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin implements com.ashtonthedev.custommobsspawner.effect.CombustionAttribution,
@@ -39,8 +37,6 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
     private static final Identifier MORE_RPG_CLASSES_RAGE_MODIFIER =
             new Identifier("more_rpg_classes", "rage_modifier");
     private static final int MANA_REFUND_ON_MOB_KILL = 8;
-    private static final long SPELL_RAGE_COOLDOWN_TICKS = 10L;
-    private static final Map<UUID, Long> SPELL_RAGE_COOLDOWNS = new ConcurrentHashMap<>();
 
     @org.spongepowered.asm.mixin.Unique
     private com.ashtonthedev.custommobsspawner.skill.MobSkillCooldowns cmobs$mobSkillCooldowns;
@@ -180,10 +176,10 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
             return amount;
         }
 
-        long time = livingAttacker.getWorld().getTime();
-        UUID attackerUuid = livingAttacker.getUuid();
-        Long lastProcTime = SPELL_RAGE_COOLDOWNS.get(attackerUuid);
-        if (lastProcTime != null && time - lastProcTime < SPELL_RAGE_COOLDOWN_TICKS) {
+        var server = livingAttacker.getServer();
+        if (server == null) return amount;
+        long time = server.getTicks();
+        if (SpellRageCooldowns.blocked(livingAttacker.getUuid(), time)) {
             return amount;
         }
 
@@ -206,7 +202,7 @@ public abstract class LivingEntityMixin implements com.ashtonthedev.custommobssp
         float missingHealthRatio = (maxHealth - health) / maxHealth;
         float rageRatio = (float) ((rage.getValue() - 100.0D) / 100.0D);
         float bonus = Math.max(0.1F, amount * rageRatio * missingHealthRatio);
-        SPELL_RAGE_COOLDOWNS.put(attackerUuid, time);
+        SpellRageCooldowns.record(livingAttacker.getUuid(), time);
         return amount + bonus;
     }
 
