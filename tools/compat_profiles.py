@@ -127,10 +127,20 @@ def paired_combat_runtime(paths, metadata, ids_in):
     if limit is None:
         raise RuntimeError("Combat profile is missing required armordamagelimit")
     excluded = set()
-    if "forgeconfigscreens" in metadata(limit).get("depends", {}):
+    screens = by_id.get("forgeconfigscreens")
+    server_available = set(BUILTIN)
+    for path in paths:
+        if metadata(path).get("environment") != "client":
+            server_available.update(ids_in(path))
+    # Defer only the diagnosed missing server-side chain, not every future
+    # ArmorDamageLimit release which happens to use a config-screen library.
+    if ("forgeconfigscreens" in metadata(limit).get("depends", {})
+            and screens is not None
+            and "modmenu" in metadata(screens).get("depends", {})
+            and "modmenu" not in server_available):
         excluded.update(("armordamagelimit", "forgeconfigscreens"))
-        print("CMOBS_COMBAT_DEDICATED_COMPAT_DEFERRED", "armordamagelimit, forgeconfigscreens",
-              "Forge Config Screens requires client-only Mod Menu", flush=True)
+        print("CMOBS_COMBAT_DEDICATED_COMPAT_DEFERRED", limit.name, screens.name,
+              "Forge Config Screens requires unavailable server-side Mod Menu", flush=True)
     tinkers = by_id.get("tconstruct")
     # Run 47224540498: both players joined, then recipe packet decode failed in
     # LazyModifier.get via ToolStack.verifyTag before dynamic modifiers loaded.
@@ -140,10 +150,11 @@ def paired_combat_runtime(paths, metadata, ids_in):
         print("CMOBS_COMBAT_RECIPE_SYNC_COMPAT_DEFERRED", tinkers.name,
               "dynamic modifier recipe decode before synchronization; Hephaestus socket/gameplay compatibility remains unverified",
               flush=True)
-    if not excluded:
-        return paths
-    # Keep identical common mods on both sides. A required consumer of a
-    # deferred provider is an error, not a reason to silently remove more mods.
+    # Validate both sides even when no known blocker is deferred. Otherwise
+    # a newly corrected provider could hide a different missing dependency
+    # until the expensive dedicated launch.
+    # A required consumer of a deferred provider is an error, not a reason
+    # to silently remove more mods.
     kept = [p for p in paths if metadata(p)["id"] not in excluded]
     removed = [p for p in paths if metadata(p)["id"] in excluded]
     for side in ("client", "server"):
@@ -155,8 +166,12 @@ def paired_combat_runtime(paths, metadata, ids_in):
             required.update(metadata(p).get("depends", {}))
         if required - available:
             raise RuntimeError(f"Reduced paired combat {side} missing dependencies: {sorted(required-available)}")
-    print("CMOBS_COMBAT_PAIRED_DEFERRED_JARS", ", ".join(p.name for p in removed),
-          "Full installed combat compatibility remains unverified", flush=True)
+    if removed:
+        print("CMOBS_COMBAT_PAIRED_DEFERRED_JARS", ", ".join(p.name for p in removed),
+              "Full installed combat compatibility remains unverified", flush=True)
+    else:
+        print("CMOBS_COMBAT_PAIRED_CLOSURE_OK", len(kept),
+              "metadata closure only; gameplay remains unverified", flush=True)
     return kept
 
 def load_export(root,name,sha,metadata):

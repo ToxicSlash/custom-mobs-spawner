@@ -110,6 +110,25 @@ class Profiles(unittest.TestCase):
                 cp.paired_combat_runtime(paths+[required],metadata,ids)
             fixed=jar(root,"armordamagelimit")
             self.assertEqual(cp.paired_combat_runtime([fixed,core],metadata,ids),[fixed,core])
+    def test_paired_combat_keeps_corrected_screen_dependency(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            limit=jar(root,"armordamagelimit",depends={"forgeconfigscreens":"*"})
+            screens=jar(root,"forgeconfigscreens")
+            core=jar(root,"core")
+            self.assertEqual(cp.paired_combat_runtime([limit,screens,core],metadata,ids),
+                             [limit,screens,core])
+    def test_paired_combat_checks_both_sides_without_deferrals(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            limit=jar(root,"armordamagelimit")
+            client=jar(root,"client_api",environment="client")
+            consumer=jar(root,"consumer",depends={"client_api":"*"})
+            with self.assertRaisesRegex(RuntimeError,"server missing dependencies.*client_api"):
+                cp.paired_combat_runtime([limit,client,consumer],metadata,ids)
+            client_only=jar(root,"client_consumer",environment="client",depends={"client_api":"*"})
+            paths=[limit,client,client_only]
+            self.assertEqual(cp.paired_combat_runtime(paths,metadata,ids),paths)
     def test_paired_combat_defers_only_observed_hephaestus_release(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
