@@ -776,7 +776,14 @@ public final class WeaponFinishers {
             var target=player.getServerWorld().getEntity(echo.target());
             if(echo.healing()>0) {
                 if(target instanceof ServerPlayerEntity ally && ally.isAlive() && ally.squaredDistanceTo(player)<=1024
-                    && CombatAllies.allied(player,ally)) ally.heal(Math.min(echo.healing(),ally.getMaxHealth()-ally.getHealth()));
+                    && CombatAllies.allied(player,ally)) {
+                    float missing=ally.getMaxHealth()-ally.getHealth();
+                    if(missing>0) {
+                        SpellComboHandler.beginComboGainSuppression();
+                        try { ally.heal(Math.min(echo.healing(),missing)); }
+                        finally { SpellComboHandler.endComboGainSuppression(); }
+                    }
+                }
                 continue;
             }
             var spell=SpellRegistry.getSpell(echo.spell());
@@ -804,7 +811,10 @@ public final class WeaponFinishers {
         Mark mark=MARKS.get(player.getUuid());
         long now=player.getServer().getTicks();
         if (state==null || mark==null || now>=mark.expires() || now<state.huntNext
-            || !mark.target().equals(target.getUuid()) || CombatAllies.allied(player,target)) return;
+            || !mark.dimension().equals(target.getWorld().getRegistryKey())
+            || !mark.dimension().equals(player.getWorld().getRegistryKey())
+            || !mark.target().equals(target.getUuid()) || !target.isAlive()
+            || CombatAllies.allied(player,target) || SpellComboHandler.isComboGainSuppressed()) return;
         state.huntNext=now+5;
         state.huntHits=Math.min(5,state.huntHits+1);
     }
@@ -818,7 +828,9 @@ public final class WeaponFinishers {
         Evolution state=active(player,"jade");
         Mark mark=MARKS.get(player.getUuid());
         if (state==null || mark==null || !mark.target().equals(target.getUuid())
-            || !(source.getSource() instanceof PersistentProjectileEntity)
+            || !(source.getSource() instanceof PersistentProjectileEntity projectile)
+            || projectile.getOwner()!=player || !mark.dimension().equals(target.getWorld().getRegistryKey())
+            || !mark.dimension().equals(player.getWorld().getRegistryKey()) || CombatAllies.allied(player,target)
             || SpellComboHandler.isComboGainSuppressed() || mark.expires()<=player.getServer().getTicks()) return;
         MARKS.remove(player.getUuid());
         state.huntHits/=2;

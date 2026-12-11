@@ -367,7 +367,6 @@ public final class CustomSkillRegistry {
         attachPlayerSkills(player);
 
         WeaponFinishers.onDirectHit(player,target);
-        WeaponFinishers.onRangedAccepted(player,target);
         for (CustomSkillDefinition skill : skillsFor(SkillTrigger.ON_RANGED_HIT)) {
             if (!player.getCommandTags().contains(tagFor(skill.id()))) {
                 continue;

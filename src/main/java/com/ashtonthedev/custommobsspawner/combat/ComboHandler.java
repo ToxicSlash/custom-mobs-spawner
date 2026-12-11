@@ -9,6 +9,7 @@ import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.damage.DamageTypes;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileEntity;
+import net.minecraft.entity.projectile.PersistentProjectileEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -41,6 +42,15 @@ public final class ComboHandler {
             return;
         }
 
+        // Record the accepted outcome before the per-tick combo deduplication.
+        // Hunt follows the actual projectile, not the owner's current held item.
+        if (source.getSource() instanceof ProjectileEntity projectile
+                && projectile.getOwner() == player) {
+            if (projectile instanceof ProjectileOutcome outcome) outcome.cmobs$acceptedHit();
+            if (projectile instanceof PersistentProjectileEntity)
+                com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onRangedAccepted(player,target);
+        }
+
         long time = player.getServer().getTicks();
         UUID uuid = player.getUuid();
         if (isSustainedMagicDamage(source)) {
@@ -66,7 +76,10 @@ public final class ComboHandler {
             return;
         }
 
-        com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onRangedMiss(player);
+        if (SpellComboHandler.isComboGainSuppressed()
+                || (projectile instanceof ProjectileOutcome outcome && !outcome.cmobs$tryRecordMiss())) return;
+        if (projectile instanceof PersistentProjectileEntity)
+            com.ashtonthedev.custommobsspawner.skill.WeaponFinishers.onRangedMiss(player);
         reset(player);
     }
 
