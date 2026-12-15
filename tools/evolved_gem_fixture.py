@@ -4,7 +4,7 @@ import time
 
 PATTERN = r"CMOBS_EVOLVED_STATE ([0-9a-f-]{36}) ([\d.]+) " + " ".join(["(true|false)"]*8) + r" (\d+) (\d+) (\d+)"
 
-def run_evolved_gems(cmd, wait, remaining_only=False):
+def run_evolved_gems(cmd, wait, remaining_only=False, advanced_only=False):
     def invoke(action,target="primary"):
         cmd(f"cmobs_ci_skill CMobsA @e[tag=cmobs_ci_evolved_{target},limit=1] {action}")
     def snapshot(target="primary"):
@@ -61,6 +61,47 @@ def run_evolved_gems(cmd, wait, remaining_only=False):
         if s["hp"]!=100 or any(s[k] for k in ("slow","combustion","chill","vulnerable")):
             raise AssertionError("Non-hostile control affected: "+str(s))
     cmd("gamerule doMobSpawning false")
+    if advanced_only:
+        setup()
+        # Face the marked mob; use the already verified sword release.
+        cmd("tp CMobsA 2 -60 0 90 0")
+        start=release("evolvedhunt")
+        end=time.monotonic()+5
+        while time.monotonic()<end:
+            if clock()[0]>=start+20: break
+            time.sleep(.1)
+        else: raise AssertionError("Hunt release did not advance")
+        for expected in range(1,5):
+            invoke("huntshot")
+            match=wait(r"CMOBS_HUNT_SHOT_OK (\d+) ([\d.]+) (\d+)",30)
+            if int(match[1])!=expected: raise AssertionError("Hunt stack count "+str(match.groups()))
+            tick=int(match[3])
+            end=time.monotonic()+4
+            while time.monotonic()<end:
+                if clock()[0]>=tick+12: break
+                time.sleep(.05)
+            else: raise AssertionError("Arrow damage cooldown did not advance")
+        invoke("huntmiss")
+        wait(r"CMOBS_HUNT_MISS_ONCE_OK 4 2",30)
+        invoke("huntkill")
+        wait(r"CMOBS_HUNT_TRANSFER_OK 1",30)
+        cooldown(start)
+        setup()
+        start=release("evolvedblur")
+        end=time.monotonic()+5
+        while time.monotonic()<end:
+            if clock()[0]>=start+20: break
+            time.sleep(.1)
+        else: raise AssertionError("Blur release did not advance")
+        invoke("blurdodge")
+        wait(r"CMOBS_BLUR_DODGE_OK",30)
+        cooldown(start)
+        setup()
+        invoke("combustionimpact")
+        wait(r"CMOBS_COMBUSTION_ACTUAL_IMPACT_OK",30)
+        friendly_untouched()
+        cmd("kill @e[tag=cmobs_ci_evolved]")
+        return
     if not remaining_only:
         setup()
         start=release("evolvedradial")

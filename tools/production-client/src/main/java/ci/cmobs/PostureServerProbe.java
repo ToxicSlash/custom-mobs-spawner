@@ -681,12 +681,14 @@ public final class PostureServerProbe implements ModInitializer {
                         System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
                     } finally { ally.setHealth(original); }
                 }
-                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond", "evolvedgrowth" -> {
+                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond", "evolvedgrowth", "evolvedhunt", "evolvedblur" -> {
                     String family = switch(action) {
                         case "evolvedstorm", "evolvedradial" -> "citrine";
                         case "evolvedmagma" -> "topaz";
                         case "evolveddiamond" -> "diamond";
                         case "evolvedgrowth" -> "emerald";
+                        case "evolvedhunt" -> "jade";
+                        case "evolvedblur" -> "amethyst";
                         default -> "tanzanite";
                     };
                     int tier = action.equals("evolvedradial") ? 3 : 5;
@@ -722,6 +724,98 @@ public final class PostureServerProbe implements ModInitializer {
                     if((int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)!=0 || player.hasStatusEffect(flow))
                         throw new IllegalStateException("Actual finisher did not spend combo/Flow");
                     System.out.println("CMOBS_EVOLVED_RELEASE "+action+" "+player.getServer().getTicks());
+                }
+                case "huntshot", "huntmiss", "huntkill" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    Object state=((Map<?,?>)getField(finishers,"EVOLUTIONS",null)).get(player.getUuid());
+                    Object mark=((Map<?,?>)getField(finishers,"MARKS",null)).get(player.getUuid());
+                    if(state==null || mark==null || !living.getUuid().equals(getField(mark.getClass(),"target",mark)))
+                        throw new IllegalStateException("Hunt has no expected live mark");
+                    int before=((Number)getField(state.getClass(),"huntHits",state)).intValue();
+                    Class<?> combo=Class.forName(PREFIX+"combat.ComboHandler");
+                    Method miss=combo.getMethod("recordProjectileMiss",net.minecraft.entity.projectile.ProjectileEntity.class);
+                    ArrowEntity arrow=new ArrowEntity(player.getWorld(),player);
+                    if(action.equals("huntmiss")) {
+                        miss.invoke(null,arrow);
+                        int once=((Number)getField(state.getClass(),"huntHits",state)).intValue();
+                        miss.invoke(null,arrow);
+                        int twice=((Number)getField(state.getClass(),"huntHits",state)).intValue();
+                        if(before<2 || once!=before-2 || twice!=once)
+                            throw new IllegalStateException("Duplicate miss or incorrect penalty: "+before+" "+once+" "+twice);
+                        System.out.println("CMOBS_HUNT_MISS_ONCE_OK "+before+" "+once);
+                    } else {
+                        // Use actual arrow DamageSource through LivingEntity.damage.
+                        // This is a server damage/callback witness, not an input/flight simulation.
+                        if(!player.getMainHandStack().isOf(Items.STICK))
+                            player.setStackInHand(Hand.MAIN_HAND,new ItemStack(Items.STICK));
+                        if(action.equals("huntkill")) living.setHealth(1);
+                        float hp=living.getHealth();
+                        boolean applied=living.damage(player.getDamageSources().arrow(arrow,player),4);
+                        int after=((Number)getField(state.getClass(),"huntHits",state)).intValue();
+                        if(!applied || living.getHealth()>=hp)
+                            throw new IllegalStateException("Marked arrow damage rejected");
+                        if(action.equals("huntshot")) {
+                            if(after!=Math.min(5,before+1)) throw new IllegalStateException("Arrow after swap did not build Hunt: "+before+"->"+after);
+                            miss.invoke(null,arrow);
+                            if(((Number)getField(state.getClass(),"huntHits",state)).intValue()!=after)
+                                throw new IllegalStateException("Accepted projectile recorded false miss");
+                            System.out.println("CMOBS_HUNT_SHOT_OK "+after+" "+(hp-living.getHealth())+" "+player.getServer().getTicks());
+                        } else {
+                            Object moved=((Map<?,?>)getField(finishers,"MARKS",null)).get(player.getUuid());
+                            if(living.isAlive() || moved==null || living.getUuid().equals(getField(moved.getClass(),"target",moved))
+                                || !getField(mark.getClass(),"expires",mark).equals(getField(moved.getClass(),"expires",moved))
+                                || after!=before/2) throw new IllegalStateException("Hunt kill transfer failed: "+before+" "+after);
+                            System.out.println("CMOBS_HUNT_TRANSFER_OK "+after+" "+getField(moved.getClass(),"target",moved));
+                        }
+                    }
+                    arrow.discard();
+                }
+                case "blurdodge" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    Class<?> combo=Class.forName(PREFIX+"combat.ComboHandler");
+                    combo.getMethod("increment",ServerPlayerEntity.class,int.class).invoke(null,player,1);
+                    int before=(int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player);
+                    var origin=player.getPos();
+                    var actionData=new com.google.gson.JsonObject();
+                    actionData.addProperty("distance",1.5);
+                    Method dodge=registry.getDeclaredMethod("dodge",net.minecraft.server.world.ServerWorld.class,
+                        LivingEntity.class,DamageSource.class,com.google.gson.JsonObject.class);
+                    dodge.setAccessible(true);
+                    dodge.invoke(null,player.getServerWorld(),player,player.getDamageSources().mobAttack(living),actionData);
+                    var pulses=(Map<?,?>)getField(finishers,"PULSES",null);
+                    Object blur=null;
+                    for(var entry:pulses.entrySet()) {
+                        Object key=entry.getKey();
+                        if(player.getUuid().equals(getField(key.getClass(),"owner",key))
+                            && "blur".equals(getField(key.getClass(),"family",key))) blur=entry.getValue();
+                    }
+                    if(player.getPos().squaredDistanceTo(origin)<1 || blur==null
+                        || !origin.equals(getField(blur.getClass(),"center",blur))
+                        || (int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)!=before)
+                        throw new IllegalStateException("Blur did not leave origin pulse/retain combo on actual dodge");
+                    System.out.println("CMOBS_BLUR_DODGE_OK "+before+" "+player.getPos().distanceTo(origin));
+                }
+                case "combustionimpact" -> {
+                    Class<?> effects=Class.forName(PREFIX+"effect.ModStatusEffects");
+                    Class<?> combo=Class.forName(PREFIX+"combat.ComboHandler");
+                    StatusEffect combustion=Registries.STATUS_EFFECT.get(new Identifier("cmobs","combustion"));
+                    var peers=player.getServerWorld().getEntitiesByClass(LivingEntity.class,living.getBoundingBox().expand(4),
+                        e->e.getCommandTags().contains("cmobs_ci_evolved_nearby") && e.isAlive());
+                    var controls=player.getServerWorld().getEntitiesByClass(LivingEntity.class,living.getBoundingBox().expand(4),
+                        e->e.getCommandTags().contains("cmobs_ci_evolved_friendly") && e.isAlive());
+                    if(peers.size()!=1 || controls.size()!=1) throw new IllegalStateException("Missing combustion controls");
+                    LivingEntity peer=peers.get(0), control=controls.get(0);
+                    float before=living.getHealth(),near=peer.getHealth(),friendly=control.getHealth();
+                    int count=(int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player);
+                    if(!living.addStatusEffect(new StatusEffectInstance(combustion,100,1),player))
+                        throw new IllegalStateException("Could not apply attributed combustion");
+                    boolean consumed=(boolean)effects.getMethod("detonateCombustion",LivingEntity.class).invoke(null,living);
+                    if(!consumed || living.hasStatusEffect(combustion) || living.getHealth()>=before
+                        || peer.getHealth()>=near || control.getHealth()!=friendly
+                        || (int)combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)!=count)
+                        throw new IllegalStateException("Combustion actual detonation witness: "+before+"->"+living.getHealth()
+                            +" near "+near+"->"+peer.getHealth()+" control "+friendly+"->"+control.getHealth());
+                    System.out.println("CMOBS_COMBUSTION_ACTUAL_IMPACT_OK "+living.getHealth()+" "+peer.getHealth()+" "+control.getHealth());
                 }
                 case "evolvedclock" -> {
                     Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
