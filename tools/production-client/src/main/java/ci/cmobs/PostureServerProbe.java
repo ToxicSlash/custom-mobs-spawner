@@ -877,6 +877,14 @@ public final class PostureServerProbe implements ModInitializer {
                         +" "+echoes.containsKey(player.getUuid())+" "+living.getHealth()+" "
                         +combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)+" "+player.getServer().getTicks());
                 }
+                case "aiactive" -> {
+                    if(!(living instanceof net.minecraft.entity.mob.MobEntity mob))
+                        throw new IllegalStateException("Expected real AI mob");
+                    if(mob.isAiDisabled() || !mob.isAlive())
+                        throw new IllegalStateException("AI fixture disabled or dead");
+                    System.out.println("CMOBS_AI_STATE "+mob.getUuid()+" "+(mob.getTarget()==player)+" "
+                        +mob.hasStatusEffect(StatusEffects.GLOWING)+" "+mob.distanceTo(player)+" "+player.getServer().getTicks());
+                }
                 case "evolvedclock" -> {
                     Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
                     var states=(Map<?,?>)getField(finishers,"EVOLUTIONS",null);

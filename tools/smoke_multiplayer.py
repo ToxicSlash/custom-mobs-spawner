@@ -23,11 +23,14 @@ from evolved_gem_fixture import run_evolved_gems
 def main():
     ftb_only = os.environ.get("CMOBS_FTB_ONLY") == "1"
     gems_only = os.environ.get("CMOBS_GEMS_ONLY") == "1"
+    ai_active = os.environ.get("CMOBS_AI_ACTIVE") == "1"
+    if ai_active and os.environ.get("CMOBS_PROFILE") != "ai":
+        raise RuntimeError("Active AI fixture requires installed AI profile")
     if ftb_only and os.environ.get("CMOBS_PROFILE") != "combat":
         raise RuntimeError("FTB targeted fixture requires the installed combat profile")
     evidence = OUT / "multiplayer"
     evidence.mkdir(parents=True, exist_ok=True)
-    chosen = resolve(extra=("bettercombat", "amethyst_imbuement"), client=True, paired=True)
+    chosen = resolve(extra=() if ai_active else ("bettercombat", "amethyst_imbuement"), client=True, paired=True)
     (evidence/"runtime.json").write_text(json.dumps({p.name:sha(p) for p in chosen},indent=2))
     with tempfile.TemporaryDirectory(prefix="cmobs-mp-", dir=os.environ["RUNNER_TEMP"], ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
@@ -90,6 +93,15 @@ def main():
                 "tags": ["cmobs_ci_skill_target"], "health": 100,
                 "attributes": [{"id": "minecraft:generic.max_health", "base": 100}],
                 "nbt": "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
+        if ai_active:
+            fixture("skills","active_ai",{"trigger":"timed","chance":1,
+                "interval_ticks":20,"actions":[{"type":"effect","id":"minecraft:glowing",
+                "target":"self","duration":100}]})
+            fixture("custom_mobs","active_ai",{"entity":"minecraft:husk",
+                "custom_name":"Active AI guard","tags":["cmobs_ci_active_ai"],
+                "skills":["cmobs_ci_mp:active_ai"],"health":100,
+                "attributes":[{"id":"minecraft:generic.max_health","base":100}],
+                "nbt":"{PersistenceRequired:1b,Silent:1b}"})
         if gems_only:
             for name in ("primary","nearby","friendly"):
                 fixture("custom_mobs","evolved_"+name,{
@@ -283,6 +295,46 @@ def main():
             def ftb_client(label):
                 (coord / "phase.txt").write_text(label)
                 wait_files([coord / (label+"-CMobsA.ok")], 30)
+            if ai_active:
+                cmd("gamerule doMobSpawning false")
+                wait_log(r"doMobSpawning is now set to: false",30)
+                cmd("gamemode survival CMobsA")
+                cmd("gamemode spectator CMobsB")
+                cmd("forceload add -16 -16 15 15")
+                wait_log(r"Marked .*chunk",30)
+                cmd("csummon cmobs_ci_mp:active_ai 7 -60 0")
+                wait_log(r"Summoned custom mob cmobs_ci_mp:active_ai",30)
+                selector="@e[tag=cmobs_ci_active_ai,limit=1]"
+                def ai_state():
+                    cmd(f"cmobs_ci_skill CMobsA {selector} aiactive")
+                    match=wait_log(r"CMOBS_AI_STATE ([0-9a-f-]{36}) (true|false) (true|false) ([\d.]+) (\d+)",30)
+                    return match[1],match[2]=="true",match[3]=="true",float(match[4]),int(match[5])
+                def await_state(predicate,label):
+                    deadline=time.monotonic()+20
+                    while time.monotonic()<deadline:
+                        s=ai_state()
+                        if predicate(s): return s
+                        time.sleep(.2)
+                    raise AssertionError(label+" missing: "+str(s))
+                near=await_state(lambda s:s[1] and s[2] and s[3]<5.5,"Active native pursuit/timed skill")
+                print("CMOBS_AI_ACTIVE_NEAR_OK",near,flush=True)
+                cmd("tp CMobsA 96 -60 0")
+                cmd("tp CMobsB 96 -60 0")
+                cmd(f"effect clear {selector} minecraft:glowing")
+                # Wait for both a genuinely distant observation and a later
+                # reapplication by the world-owned timed-skill scheduler.
+                far=await_state(lambda s:s[0]==near[0] and s[3]>64 and s[2]
+                                and s[4]>=near[4]+20,"Loaded distant timed skill")
+                print("CMOBS_AI_LOADED_DISTANT_OK",far,flush=True)
+                cmd("tp CMobsA 0 -60 0")
+                cmd("tp CMobsB 3 -60 0")
+                resumed=await_state(lambda s:s[0]==near[0] and s[1] and s[2]
+                                    and s[3]<6,"Same active mob after return")
+                print("CMOBS_AI_ACTIVE_RETURN_OK",resumed,flush=True)
+                cmd(f"kill {selector}")
+                stop_fixture()
+                print("CMOBS_AI_ACTIVE_TARGETED_OK",flush=True)
+                return
             if gems_only:
                 run_evolved_gems(cmd,wait_log,remaining_only=os.environ.get("CMOBS_GEMS_NEXT") == "1",
                                  advanced_only=os.environ.get("CMOBS_GEMS_ADVANCED") == "1",
