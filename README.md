@@ -4,6 +4,16 @@ Fabric 1.20.1 mod for data-driven custom mobs, replacements, extra spawn rules, 
 
 The mod namespace is `cmobs`.
 
+## ADADV 2.0 release goal
+
+Ship stable data-driven mobs and core combat for the private Fabric 1.20.1 pack. Preserve authored identity, equipment, attributes, skills and cooldowns. Keep the Dungeon Encounters and L2Hostility integrations optional.
+
+1. Qualify active mob AI and skill execution. Optimise measured AI, targeting, definition lookup and tick costs.
+2. Ship posture/parry, basic sword, claymore, dagger and bow combo mechanics, and foundational gem effects. Leave undeveloped CMOBS potion-effect combos disabled for other weapon families, including affected MCDW weapons. Preserve their normal attacks and native weapon effects.
+3. Qualify the pinned candidate in reduced fixtures and the authorised disposable pack. Defer finisher expansion, deeper combo and mob balance, and gem particles and presentation.
+
+[Current handoff](CURRENT_HANDOFF.md) · [Development history](docs/DEVELOPMENT_ROADMAP.md) · [Runner guidelines](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/DEVHUB_RUNNER_STANDARD.md) · [Performance guidelines](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/ADADV_PERFORMANCE_STANDARD.md)
+
 ## Data Paths
 
 Use these datapack paths:

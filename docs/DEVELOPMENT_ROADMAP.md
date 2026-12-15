@@ -1,5 +1,5 @@
 # CMOBS development roadmap
-Active branch: dev · Fabric 1.20.1 · ADADV 2.0 · updated 2026-12-15
+Active branch: dev · Fabric 1.20.1 · ADADV 2.0 · updated 2026-12-16
 Current executable checkpoint: [CURRENT_HANDOFF.md](../CURRENT_HANDOFF.md). Historical approved designs and milestones: [detailed handoff at 42df84a](https://github.com/ToxicSlash/custom-mobs-spawner/blob/42df84ab62e0de802567bc8e9db6a05d0e9f4f83/CURRENT_HANDOFF.md). This roadmap consolidates existing priorities; it does not replace approved mechanics or balance decisions.
 
 ## Standing compatibility and release gate
@@ -10,9 +10,10 @@ Current executable checkpoint: [CURRENT_HANDOFF.md](../CURRENT_HANDOFF.md). Hist
 - Follow the [shared runner standard](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/DEVHUB_RUNNER_STANDARD.md), [performance standard](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/ADADV_PERFORMANCE_STANDARD.md) and [active handoff](../CURRENT_HANDOFF.md). Choose largest reasonable coherent verification batches, preserve ModernFix fixture, live pack and main.
 
 ## Milestone order
-1. **Accepted: approved combat foundations.** Nine Tier V foundations have representative gameplay evidence; remaining optional provider extensions deferred, new weapon families and new balance/design require discussion.
-2. **Current: pack readiness:** active AI/tick-distance compatibility, installed dependency blockers, targeted performance and lifecycle risks; consolidated disposable ADADV test after applicable reduced checks. No live instance edits or main changes.
-3. **Later design:** new families, progression/awakening, balance and additional abilities.
+1. **Carry forward accepted foundations.** Reuse scoped proof for sword, claymore, dagger, bow, posture/parry and foundational gem paths where the shipped inputs match. Advanced finishers, additional weapon families, deep balance and gem presentation are post-release work.
+2. **Qualify mob gameplay and performance.** Diagnose the [current two-client fixture exit](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49658439584) before exercise. Require an actual connected-player guard pursuit, a timed skill on near/distant loaded paths, and return with the same UUID. Profile representative idle and engaged mobs. Bound targeting and skill dispatch, avoid repeated definition resolution or allocations, and use reload-scoped lookups or lazy creation for expensive optional data where safe. Preserve cooldown, timing and owner-thread behaviour. Validate only the changed paths against matched pinned ModernFix inputs.
+3. **Gate undeveloped combo effects.** Audit installed MCDW and other weapon-family mappings. Disable unfinished CMOBS potion-effect combo effects by default on other families. Confirm an affected weapon retains its normal attack and native effects, and use an enabled family as a control. Retain accepted evidence for the four release families.
+4. **Qualify the private-pack candidate.** Resolve installed dependency blockers. Publish exact provider evidence for material shared changes and coordinate a targeted Dungeon Encounters/L2 consumer pass. Use the disposable pack for outstanding gameplay, compatibility and performance risks once authorised.
 
 ## Feature record — searchable by owner and feature
 | Feature / owner | Implementation and accepted evidence | Remaining release-relevant gap |
