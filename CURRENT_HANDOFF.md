@@ -1,8 +1,8 @@
 # CMOBS — current handoff
-**Stage and goal:** `dev` · Fabric 1.20.1. Qualify offline combat/shared-skill fixes for ADADV modpack testing; runners available.
+**Stage and goal:** `dev` · Fabric 1.20.1. Qualify offline shared-skill fixes, then remaining combat foundations.
 
-**Accepted:** [48487452448](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/48487452448) (6c02c1b) verifies Juggernaut, Wildgrowth, Stampede. Four elemental foundations and 23a195c5 combined/pairwise remain accepted.
+**Accepted:** [49438705928](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49438705928) build, 14 Python tests, Java regressions, explicit override and other dedicated cases passed. Native impact command exception withheld export. Prior seven evolved foundations and 23a195c5 integration accepted.
 
-**Next and done when:** Current `[cmobs-provider]` run: compile offline changes, check rage cache, native/override area impacts and dedicated skills; export exact provider only on success. Then targeted Hunt/Blur/Arcane, attributed explosion and posture witnesses. Reuse prior passes; no repeat combined suite unless boundary regression.
+**Next and done when:** Focused native/override retry: avoid missing passive caster attack attribute, verify near/far damage and export tested reduced provider. Then Hunt/Blur/Arcane, Combustion, posture; no redundant accepted tests.
 
-**Scope and references:** Keep main/live pack untouched. Hephaestus and armor-limit provider-owned blockers remain; no unapproved replacements or hard dependencies. [Feature record](docs/DEVELOPMENT_ROADMAP.md), [runner standard](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/DEVHUB_RUNNER_STANDARD.md), [performance](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/ADADV_PERFORMANCE_STANDARD.md).
+**Scope and references:** Hephaestus deferred to [ADADV Edits #6](https://github.com/ToxicSlash/adadv_edits/issues/6); ArmorDamageLimit deferred by owner. Keep main/live pack untouched. [Feature record](docs/DEVELOPMENT_ROADMAP.md), [runner standard](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/DEVHUB_RUNNER_STANDARD.md), [performance](https://github.com/ToxicSlash/adadv-cozy-addons/blob/main/docs/ADADV_PERFORMANCE_STANDARD.md).

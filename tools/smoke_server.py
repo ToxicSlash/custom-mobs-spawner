@@ -114,6 +114,51 @@ def resolve(extra=(), client=False, paired=False):
         required.update(metadata(jar).get("depends", {}))
     return chosen
 
+def check_area_impacts(cmd, wait):
+    def spawn(name, x, y):
+        cmd(f"csummon cmobs_ci:{name} {x} {y} 2")
+        wait(f"Summoned custom mob cmobs_ci:{name}", 20)
+        selector = f"@e[tag=cmobs_ci_{name},limit=1]"
+        cmd(f"attribute {selector} zenith_attributes:crit_chance base set 0")
+        wait(r"(?i)base value for attribute Crit Chance for entity .* set to 0(?:\.0+)?\s*$", 20)
+        cmd(f"attribute {selector} zenith_attributes:crit_chance get")
+        wait(r"(?i)value of attribute Crit Chance for entity .* is 0(?:\.0+)?\s*$", 20)
+
+    def hurt(name, source):
+        cmd(f"damage @e[tag=cmobs_ci_{name},limit=1] 1 minecraft:generic by @e[tag=cmobs_ci_{source},limit=1]")
+        line = wait(r"Applied .*damage|Target is invulnerable|unexpected error|No entity was found", 20)
+        if "unexpected error" in line or "No entity was found" in line:
+            raise AssertionError("Spell impact command failed: " + line.strip())
+
+    def health(name):
+        cmd(f"data get entity @e[tag=cmobs_ci_{name},limit=1] Health")
+        line = wait(r"following entity data: ([\d.]+)f|No entity was found", 20)
+        match = re.search(r"following entity data: ([\d.]+)f", line)
+        if not match:
+            raise AssertionError("Missing spell impact target: " + line.strip())
+        return float(match[1])
+
+    # Exact explicit override must retain its established single-hit behavior.
+    spawn("spell_impact", 2, 230)
+    spawn("spell_target", 5, 230)
+    spawn("spell_far", 9, 230)
+    hurt("spell_impact", "spell_target")
+    fixed, far = health("spell_target"), health("spell_far")
+    if abs(fixed - 94) > .01 or abs(far - 100) > .01:
+        raise AssertionError(f"Fixed override near/far health {fixed}/{far}")
+    print("CMOBS_SKILL_SPELL_ENGINE_REAL_IMPACT_OK", fixed, far, flush=True)
+
+    # Native damage path uses a passive caster with no required attack stat.
+    spawn("native_spell_impact", 2, 240)
+    spawn("native_spell_target", 5, 240)
+    spawn("native_spell_far", 9, 240)
+    hurt("native_spell_impact", "native_spell_target")
+    native, far = health("native_spell_target"), health("native_spell_far")
+    if not 0 < native < 100 or abs(far - 100) > .01:
+        raise AssertionError(f"Native Spell Engine near/far health {native}/{far}")
+    print("CMOBS_NATIVE_SPELL_IMPACT_OK", native, far, flush=True)
+
+
 def main():
     ice = "--ice-and-fire" in sys.argv
     suffix = "-ice-and-fire" if ice else ""
@@ -291,6 +336,17 @@ def main():
             wait(r"Set the time")
             cmd("forceload add 0 0")
             wait(r"Marked chunk")
+            if os.environ.get("CMOBS_NATIVE_IMPACT_ONLY") == "1":
+                if ice or selected() or os.environ.get("CMOBS_PROVIDER_EXPORT") != "1":
+                    raise RuntimeError("Focused retry requires standalone provider suite")
+                check_area_impacts(cmd, wait)
+                cmd("stop")
+                if proc.wait(timeout=90):
+                    raise RuntimeError("Focused server did not exit cleanly")
+                reader.join(timeout=10)
+                from provider_export import export_provider
+                export_provider(chosen, ROOT / "ci-provider", ROOT, metadata, sha, provided)
+                return
             cmd("csummon cmobs_ci:probe 0 100 0")
             wait(r"Summoned custom mob cmobs_ci:probe")
             cmd("execute if entity @e[tag=cmobs_ci_probe,limit=1] run say CMOBS_PROBE_PRESENT")
@@ -501,31 +557,10 @@ def main():
 
             if not ice:
                 try:
-                    spawn_at("spell_impact", 2, 230, 2)
-                    spawn_at("spell_target", 5, 230, 2)
-                    spawn_at("spell_far", 9, 230, 2)
-                    hurt("spell_impact", 1, "spell_target")
-                    hp("spell_target", 94)
-                    hp("spell_far", 100)
-                    print("CMOBS_SKILL_SPELL_ENGINE_REAL_IMPACT_OK")
+                    check_area_impacts(cmd, wait)
                 except (AssertionError, RuntimeError) as exc:
-                    errors.append("Spell Engine impact: " + str(exc))
+                    errors.append("Spell Engine area impacts: " + str(exc))
                     print("CMOBS_SKILL_TEST_FAILED spell_engine", exc, flush=True)
-                try:
-                    spawn_at("native_spell_impact", 2, 240, 2)
-                    spawn_at("native_spell_target", 5, 240, 2)
-                    spawn_at("native_spell_far", 9, 240, 2)
-                    hurt("native_spell_impact", 1, "native_spell_target")
-                    cmd("data get entity @e[tag=cmobs_ci_native_spell_target,limit=1] Health")
-                    line = wait(r"following entity data: ([\d.]+)f|No entity was found", 20)
-                    match = re.search(r"following entity data: ([\d.]+)f", line)
-                    if not match or not 0 < float(match[1]) < 100:
-                        raise AssertionError("Native Spell Engine impact did not damage hostile target: " + line)
-                    hp("native_spell_far", 100)
-                    print("CMOBS_NATIVE_SPELL_IMPACT_OK", match[1], flush=True)
-                except (AssertionError, RuntimeError) as exc:
-                    errors.append("native Spell Engine impact: " + str(exc))
-                    print("CMOBS_SKILL_TEST_FAILED native_spell_engine", exc, flush=True)
                 try:
                     spawn_at("telegraph", 2, 250, 2)
                     hurt("telegraph", 1)

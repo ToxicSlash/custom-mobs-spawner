@@ -29,6 +29,7 @@ jobs:
       CMOBS_PROFILE: ${{ (inputs.suite == 'ai' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai]'))) && 'ai' || (inputs.suite == 'combat' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combat]'))) && 'combat' || '' }}
       CMOBS_EXTERNAL_API: ${{ (inputs.suite == 'external-api' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-external]'))) && '1' || '0' }}
       CMOBS_PROVIDER_EXPORT: ${{ (inputs.suite == 'provider' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-provider]'))) && '1' || '0' }}
+      CMOBS_NATIVE_IMPACT_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-native-impact]') && '1' || '0' }}
       CMOBS_MOD_SOURCE: "${{ vars.CMOBS_MOD_SOURCE }}"
       ADADV_INSTANCE_PATH: "${{ vars.ADADV_INSTANCE_PATH }}"
       ADADV_CURSEFORGE_INSTANCE: "${{ vars.ADADV_CURSEFORGE_INSTANCE }}"

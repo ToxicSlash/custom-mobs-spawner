@@ -99,7 +99,12 @@ final class SkillSpellPower {
             double attackDamageScale = action.has("attack_damage_scale") ? Math.max(0.0D, action.get("attack_damage_scale").getAsDouble()) : 0.0D;
             double spellPowerScale = action.has("spell_power_scale") ? Math.max(0.0D, action.get("spell_power_scale").getAsDouble()) : 1.0D;
             double flatDamage = action.has("flat_damage") ? Math.max(0.0D, action.get("flat_damage").getAsDouble()) : 0.0D;
-            double damage = flatDamage + caster.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE) * attackDamageScale + power.baseValue() * spellPowerScale;
+            // Passive casters need not have a generic.attack_damage instance.
+            // Do not even resolve it for flat/spell-power-only skill definitions.
+            var attack = attackDamageScale > 0.0D
+                    ? caster.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE) : null;
+            double attackContribution = attack == null ? 0.0D : attack.getValue() * attackDamageScale;
+            double damage = flatDamage + attackContribution + power.baseValue() * spellPowerScale;
             double coefficient = firstDamageCoefficient(spell);
             double baseValue = coefficient <= 0.0D ? damage : damage / coefficient;
             return new SpellPower.Result(power.school(), Math.max(0.0D, baseValue), power.criticalChance(), power.criticalDamage());
