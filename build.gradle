@@ -132,3 +132,11 @@ tasks.register('weaponFinisherSnapshotRegression', JavaExec) {
     mainClass = 'com.ashtonthedev.custommobsspawner.skill.WeaponFinisherSnapshotTest'
 }
 tasks.named('check') { dependsOn tasks.named('weaponFinisherSnapshotRegression') }
+
+// Transient combat cooldown lifecycle; independent of Minecraft initialization.
+tasks.register('spellRageCooldownRegression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.ashtonthedev.custommobsspawner.combat.SpellRageCooldownsTest'
+}
+tasks.named('check') { dependsOn tasks.named('spellRageCooldownRegression') }
