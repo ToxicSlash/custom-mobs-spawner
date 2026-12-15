@@ -187,6 +187,34 @@ public final class PostureServerProbe implements ModInitializer {
         return 1;
     }
 
+    // Invoke the pinned provider's real seven-argument native impact method.
+    // Reflection keeps the test-only probe independent of optional compile jars.
+    private static boolean arcaneImpact(ServerPlayerEntity player,LivingEntity target,boolean healing) throws Exception {
+        Class<?> registry=Class.forName("net.spell_engine.internals.SpellRegistry");
+        Class<?> spellType=Class.forName("net.spell_engine.api.spell.Spell");
+        Class<?> infoType=Class.forName("net.spell_engine.api.spell.SpellInfo");
+        Class<?> helper=Class.forName("net.spell_engine.internals.SpellHelper");
+        Class<?> contextType=Class.forName("net.spell_engine.internals.SpellHelper$ImpactContext");
+        Class<?> powerType=Class.forName("net.spell_power.api.SpellPower");
+        Class<?> resultType=Class.forName("net.spell_power.api.SpellPower$Result");
+        Identifier id=new Identifier("cmobs_ci_mp",healing?"arcane_heal":"arcane_damage");
+        Object spell=registry.getMethod("getSpell",Identifier.class).invoke(null,id);
+        if(spell==null) throw new IllegalStateException("Missing native fixture spell "+id);
+        Object school=spellType.getField("school").get(spell);
+        Object power=powerType.getMethod("getSpellPower",school.getClass(),LivingEntity.class).invoke(null,school,player);
+        double base=((Number)resultType.getMethod("baseValue").invoke(power)).doubleValue();
+        // Ensure a measurable original heal/damage without relying on worn gear.
+        Object controlled=resultType.getConstructor(school.getClass(),double.class,double.class,double.class)
+            .newInstance(school,Math.max(6,base),0.0,1.0);
+        Object mode=helper.getMethod("impactTargetingMode",spellType).invoke(null,spell);
+        Object ctx=contextType.getConstructor(float.class,float.class,net.minecraft.util.math.Vec3d.class,resultType,mode.getClass())
+            .newInstance(1f,1f,target.getPos(),controlled,mode);
+        Object info=infoType.getConstructor(spellType,Identifier.class).newInstance(spell,id);
+        return (boolean)helper.getMethod("performImpacts",net.minecraft.world.World.class,LivingEntity.class,
+            Entity.class,Entity.class,infoType,contextType,boolean.class)
+            .invoke(null,player.getWorld(),player,target,player,info,ctx,false);
+    }
+
     private static int skill(ServerPlayerEntity player, Entity target, String action) {
         if (!(target instanceof LivingEntity living)) throw new IllegalArgumentException("Living fixture target required");
         try {
@@ -681,7 +709,7 @@ public final class PostureServerProbe implements ModInitializer {
                         System.out.println("CMOBS_BLOOM_TEAM_"+(allied?"ALLY":"NEUTRAL")+"_OK");
                     } finally { ally.setHealth(original); }
                 }
-                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond", "evolvedgrowth", "evolvedhunt", "evolvedblur" -> {
+                case "evolvedstorm", "evolvedmagma", "evolvedfrost", "evolvedradial", "evolveddiamond", "evolvedgrowth", "evolvedhunt", "evolvedblur", "evolvedarcane" -> {
                     String family = switch(action) {
                         case "evolvedstorm", "evolvedradial" -> "citrine";
                         case "evolvedmagma" -> "topaz";
@@ -689,6 +717,7 @@ public final class PostureServerProbe implements ModInitializer {
                         case "evolvedgrowth" -> "emerald";
                         case "evolvedhunt" -> "jade";
                         case "evolvedblur" -> "amethyst";
+                        case "evolvedarcane" -> "sapphire";
                         default -> "tanzanite";
                     };
                     int tier = action.equals("evolvedradial") ? 3 : 5;
@@ -816,6 +845,37 @@ public final class PostureServerProbe implements ModInitializer {
                         throw new IllegalStateException("Combustion actual detonation witness: "+before+"->"+living.getHealth()
                             +" near "+near+"->"+peer.getHealth()+" control "+friendly+"->"+control.getHealth());
                     System.out.println("CMOBS_COMBUSTION_ACTUAL_IMPACT_OK "+living.getHealth()+" "+peer.getHealth()+" "+control.getHealth());
+                }
+                case "arcaneinjure" -> {
+                    if(!(living instanceof ServerPlayerEntity)) throw new IllegalStateException("Expected allied player");
+                    living.setHealth(5);
+                    System.out.println("CMOBS_ARCANE_INJURED_OK");
+                }
+                case "arcanedamage", "arcaneheal", "arcanefull", "arcanestate" -> {
+                    Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");
+                    Object state=((Map<?,?>)getField(finishers,"EVOLUTIONS",null)).get(player.getUuid());
+                    if(state==null) throw new IllegalStateException("Missing active Arcane evolution");
+                    var echoes=(Map<?,?>)getField(finishers,"ECHOES",null);
+                    Class<?> combo=Class.forName(PREFIX+"combat.ComboHandler");
+                    if(!action.equals("arcanestate")) {
+                        boolean healing=!action.equals("arcanedamage");
+                        int before=((Number)getField(state.getClass(),"arcaneCharges",state)).intValue();
+                        if(action.equals("arcanefull")) living.setHealth(living.getMaxHealth());
+                        float hp=living.getHealth();
+                        boolean accepted=arcaneImpact(player,living,healing);
+                        float delta=healing?living.getHealth()-hp:hp-living.getHealth();
+                        if(action.equals("arcanefull")) {
+                            if(delta!=0 || before!=((Number)getField(state.getClass(),"arcaneCharges",state)).intValue()
+                                || echoes.containsKey(player.getUuid())) throw new IllegalStateException("Full-health heal charged Arcane");
+                            System.out.println("CMOBS_ARCANE_FULL_HEALTH_CONTROL_OK");
+                        } else {
+                            if(!accepted || !(delta>0)) throw new IllegalStateException("Native spell did not change health: "+accepted+" "+delta);
+                            System.out.println("CMOBS_ARCANE_NATIVE_IMPACT_OK "+delta);
+                        }
+                    }
+                    System.out.println("CMOBS_ARCANE_STATE "+((Number)getField(state.getClass(),"arcaneCharges",state)).intValue()
+                        +" "+echoes.containsKey(player.getUuid())+" "+living.getHealth()+" "
+                        +combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)+" "+player.getServer().getTicks());
                 }
                 case "evolvedclock" -> {
                     Class<?> finishers=Class.forName(PREFIX+"skill.WeaponFinishers");

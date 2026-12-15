@@ -4,7 +4,7 @@ import time
 
 PATTERN = r"CMOBS_EVOLVED_STATE ([0-9a-f-]{36}) ([\d.]+) " + " ".join(["(true|false)"]*8) + r" (\d+) (\d+) (\d+)"
 
-def run_evolved_gems(cmd, wait, remaining_only=False, advanced_only=False):
+def run_evolved_gems(cmd, wait, remaining_only=False, advanced_only=False, arcane_only=False):
     def invoke(action,target="primary"):
         cmd(f"cmobs_ci_skill CMobsA @e[tag=cmobs_ci_evolved_{target},limit=1] {action}")
     def snapshot(target="primary"):
@@ -61,6 +61,61 @@ def run_evolved_gems(cmd, wait, remaining_only=False, advanced_only=False):
         if s["hp"]!=100 or any(s[k] for k in ("slow","combustion","chill","vulnerable")):
             raise AssertionError("Non-hostile control affected: "+str(s))
     cmd("gamerule doMobSpawning false")
+    if arcane_only:
+        def state(action,target):
+            cmd(f"cmobs_ci_skill CMobsA {target} {action}")
+            if action in ("arcanedamage","arcaneheal"):
+                delta=float(wait(r"CMOBS_ARCANE_NATIVE_IMPACT_OK ([\d.]+)",30)[1])
+            else:
+                delta=0
+                if action=="arcanefull": wait(r"CMOBS_ARCANE_FULL_HEALTH_CONTROL_OK",30)
+            match=wait(r"CMOBS_ARCANE_STATE (\d+) (true|false) ([\d.]+) (\d+) (\d+)",30)
+            return int(match[1]),match[2]=="true",float(match[3]),int(match[4]),int(match[5]),delta
+        def after_tick(tick, delay):
+            end=time.monotonic()+6
+            while time.monotonic()<end:
+                if clock()[0]>=tick+delay: return
+                time.sleep(.05)
+            raise AssertionError("Arcane tick deadline not reached")
+        def exercise(healing):
+            setup()
+            target="CMobsB" if healing else "@e[tag=cmobs_ci_evolved_primary,limit=1]"
+            if healing:
+                cmd("tp CMobsB 2 -60 0")
+                cmd("team add cmobs_arcane")
+                cmd("team join cmobs_arcane CMobsA")
+                cmd("team join cmobs_arcane CMobsB")
+                cmd("attribute CMobsB minecraft:generic.max_health base set 100")
+                cmd("gamerule naturalRegeneration false")
+            start=release("evolvedarcane")
+            after_tick(start,18)
+            if healing:
+                full=state("arcanefull",target)
+                if full[0]!=0 or full[1]: raise AssertionError("Full-health control changed charge")
+                cmd("cmobs_ci_skill CMobsA CMobsB arcaneinjure")
+                wait(r"CMOBS_ARCANE_INJURED_OK",30)
+            for n in range(1,5):
+                s=state("arcaneheal" if healing else "arcanedamage",target)
+                expected=n if n<4 else 0
+                if s[0]!=expected or s[1]!=(n==4):
+                    raise AssertionError("Arcane charge/echo schedule mismatch: "+str(s))
+                if n<4:
+                    after_tick(s[4],20)
+            after_tick(s[4],2)
+            result=state("arcanestate",target)
+            extra=result[2]-s[2] if healing else s[2]-result[2]
+            if not 0<extra<s[5] or result[0]!=0 or result[1] or result[3]!=s[3]:
+                raise AssertionError("Arcane echo missing, not reduced or recursive: "+str((s,result,extra)))
+            print("CMOBS_ARCANE_"+("HEAL" if healing else "DAMAGE")+"_ECHO_OK",s[5],extra,result[3],flush=True)
+            if not healing:
+                friendly_untouched_arcane=snapshot("friendly")
+                if friendly_untouched_arcane["hp"]!=100: raise AssertionError("Arcane damaged friendly control")
+            return start
+        start=exercise(False)
+        cooldown(start)
+        exercise(True)
+        cmd("kill @e[tag=cmobs_ci_evolved]")
+        return
     if advanced_only:
         setup()
         # Face the marked mob; use the already verified sword release.

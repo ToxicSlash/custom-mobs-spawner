@@ -97,6 +97,17 @@ def main():
                     "tags":["cmobs_ci_evolved", "cmobs_ci_evolved_"+name],
                     "health":100,"attributes":[{"id":"minecraft:generic.max_health","base":100}],
                     "nbt":"{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
+        if gems_only and os.environ.get("CMOBS_GEMS_ARCANE") == "1":
+            spells = datapath.parent / "spells"
+            spells.mkdir(parents=True, exist_ok=True)
+            for name, school, action in (
+                    ("arcane_damage","FIRE",{"type":"DAMAGE","damage":{"spell_power_coefficient":1}}),
+                    ("arcane_heal","HEALING",{"type":"HEAL","heal":{"spell_power_coefficient":1}})):
+                (spells/(name+".json")).write_text(json.dumps({
+                    "school":school,"range":8,"learn":{"tier":0},"cast":{"duration":0},
+                    "release":{"target":{"type":"CURSOR"}},
+                    "impact":[{"action":action}],"cost":{"exhaust":0,"cooldown_duration":0}
+                }),encoding="utf-8")
         launcher = server_dir / "server.jar"
         with urllib.request.urlopen("https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.18.6/1.0.3/server/jar", timeout=90) as r, launcher.open("wb") as file:
             shutil.copyfileobj(r, file)
@@ -274,7 +285,8 @@ def main():
                 wait_files([coord / (label+"-CMobsA.ok")], 30)
             if gems_only:
                 run_evolved_gems(cmd,wait_log,remaining_only=os.environ.get("CMOBS_GEMS_NEXT") == "1",
-                                 advanced_only=os.environ.get("CMOBS_GEMS_ADVANCED") == "1")
+                                 advanced_only=os.environ.get("CMOBS_GEMS_ADVANCED") == "1",
+                                 arcane_only=os.environ.get("CMOBS_GEMS_ARCANE") == "1")
                 stop_fixture()
                 print("CMOBS_EVOLVED_GEMS_TARGETED_OK",flush=True)
                 return
