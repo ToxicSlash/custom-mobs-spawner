@@ -24,6 +24,7 @@ def main():
     ftb_only = os.environ.get("CMOBS_FTB_ONLY") == "1"
     gems_only = os.environ.get("CMOBS_GEMS_ONLY") == "1"
     ai_active = os.environ.get("CMOBS_AI_ACTIVE") == "1"
+    combo_gate = os.environ.get("CMOBS_COMBO_GATE") == "1"
     if ai_active and os.environ.get("CMOBS_PROFILE") != "ai":
         raise RuntimeError("Active AI fixture requires installed AI profile")
     if ftb_only and os.environ.get("CMOBS_PROFILE") != "combat":
@@ -93,6 +94,11 @@ def main():
                 "tags": ["cmobs_ci_skill_target"], "health": 100,
                 "attributes": [{"id": "minecraft:generic.max_health", "base": 100}],
                 "nbt": "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b}"})
+        if combo_gate:
+            fixture("skills","combo_gate",{"trigger":"when_attacks","chance":1,
+                "actions":[{"type":"effect","id":"cmobs:"+name,"duration":80,"target":"self"}
+                    for name in ("flow","precision","momentum","elusion")]
+                +[{"type":"effect","id":"minecraft:haste","duration":80,"target":"self"}]})
         if ai_active:
             fixture("skills","active_ai",{"trigger":"timed","chance":1,
                 "interval_ticks":20,"actions":[{"type":"effect","id":"minecraft:glowing",
@@ -334,6 +340,27 @@ def main():
                 cmd(f"kill {selector}")
                 stop_fixture()
                 print("CMOBS_AI_ACTIVE_TARGETED_OK",flush=True)
+                return
+            if combo_gate:
+                cmd("gamerule doMobSpawning false")
+                cmd("tag CMobsA add custom_skill_cmobs_ci_mp_combo_gate")
+                cmd("csummon cmobs_ci_mp:skill_target 2 -60 0")
+                wait_log(r"Summoned custom mob cmobs_ci_mp:skill_target",30)
+                target="@e[tag=cmobs_ci_skill_target,limit=1]"
+                cmd(f"cmobs_ci_skill CMobsA {target} combogatesetup")
+                wait_log(r"CMOBS_COMBO_GATE_MCDW mcdw:",30)
+                time.sleep(1.1)
+                cmd(f"cmobs_ci_skill CMobsA {target} combogatehit")
+                wait_log(r"CMOBS_COMBO_GATE_DISABLED_OK mcdw:",30)
+                cmd(f"kill {target}")
+                cmd("csummon cmobs_ci_mp:skill_target 2 -60 0")
+                wait_log(r"Summoned custom mob cmobs_ci_mp:skill_target",30)
+                cmd("item replace entity CMobsA weapon.mainhand with mcdw:dagger_fangs_of_frost")
+                time.sleep(1.1)
+                cmd(f"cmobs_ci_skill CMobsA {target} combogatehit")
+                wait_log(r"CMOBS_COMBO_GATE_ENABLED_OK mcdw:dagger_fangs_of_frost",30)
+                stop_fixture()
+                print("CMOBS_COMBO_GATE_TARGETED_OK",flush=True)
                 return
             if gems_only:
                 run_evolved_gems(cmd,wait_log,remaining_only=os.environ.get("CMOBS_GEMS_NEXT") == "1",

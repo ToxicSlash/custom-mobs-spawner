@@ -321,6 +321,8 @@ Registered `cmobs` effects:
 
 Optional attribute modifiers are only added when the companion mod has registered that attribute.
 
+Player self-applied CMOBS weapon-combo effects use the default-off `#cmobs:release_combo_weapons` item tag (swords, claymores, knives, bows). Other weapons retain regular damage, numeric combo tracking, native effects and gem passives. Extend the release tag only when a family is ready. This does not gate mob-authored effects or effects applied by other mods.
+
 ## Mana Potions And Capacitors
 
 `cmobs:lesser_mana_potion` restores 25 RPGMana, uses the drink animation for 12 ticks, has a 40 tick item cooldown, leaves a glass bottle, and grants a small amount of XP based on actual mana restored.

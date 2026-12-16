@@ -4437,6 +4437,11 @@ public final class CustomSkillRegistry {
         if (effect == null) {
             return;
         }
+        // Self weapon combo buffs are opt-in by the release family tag. Do not
+        // intercept another mod's own effect application or mob-authored effects.
+        if (entity instanceof PlayerEntity && (owner == null || owner == entity)
+                && !com.ashtonthedev.custommobsspawner.effect.ModStatusEffects
+                        .allowsPlayerComboEffect(entity.getMainHandStack(), effect)) return;
         int duration = json.has("duration") ? json.get("duration").getAsInt() : 100;
         duration += comboDurationTicks(entity, json);
         float effectProcCoefficient = effectDurationProcCoefficient(json);

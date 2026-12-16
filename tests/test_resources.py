@@ -18,6 +18,18 @@ class ResourceTests(unittest.TestCase):
                 errors.append(f"{path.relative_to(ROOT)}: {exc}")
         self.assertEqual([], errors)
 
+    def test_release_combo_family_tags(self):
+        tags = RES / "data/cmobs/tags/items"
+        gate = json.loads((tags / "release_combo_weapons.json").read_text(encoding="utf-8"))
+        self.assertEqual({"#cmobs:swords", "#cmobs:claymores", "#cmobs:knives", "#cmobs:bows"},
+                         set(gate["values"]))
+        self.assertFalse(gate["replace"])
+        for family in gate["values"]:
+            self.assertTrue((tags / (family.split(":")[1]+".json")).is_file())
+        knives=json.loads((tags/"knives.json").read_text(encoding="utf-8"))
+        self.assertIn("mcdw:dagger_fangs_of_frost",
+                      [entry if isinstance(entry,str) else entry["id"] for entry in knives["values"]])
+
     def test_namespace_is_not_ignored(self):
         for path in ("src/main/resources/assets/cmobs/lang/en_us.json",
                      "src/main/resources/data/cmobs/cmobs/player_skills/example.json",

@@ -256,6 +256,45 @@ public final class PostureServerProbe implements ModInitializer {
                         .invoke(null, player, new Identifier("cmobs_ci_mp", "spell_test"), List.of(living));
                 case "wrongspell" -> registry.getMethod("runSpellCast", ServerPlayerEntity.class, Identifier.class, List.class)
                         .invoke(null, player, new Identifier("cmobs_ci_mp", "wrong_spell"), List.of(living));
+                case "combogatesetup" -> {
+                    var released=net.minecraft.registry.tag.TagKey.of(net.minecraft.registry.RegistryKeys.ITEM,
+                            new Identifier("cmobs","release_combo_weapons"));
+                    // Select a real installed MCDW weapon outside the reviewed
+                    // release family tags rather than inventing an item id.
+                    var item=Registries.ITEM.stream().filter(candidate -> {
+                        Identifier id=Registries.ITEM.getId(candidate);
+                        return id.getNamespace().equals("mcdw")
+                            && (candidate instanceof net.minecraft.item.SwordItem || candidate instanceof net.minecraft.item.AxeItem)
+                            && !new ItemStack(candidate).isIn(released);
+                    }).findFirst().orElseThrow(()->new IllegalStateException("No installed unsupported MCDW weapon"));
+                    player.setStackInHand(Hand.MAIN_HAND,new ItemStack(item));
+                    System.out.println("CMOBS_COMBO_GATE_MCDW "+Registries.ITEM.getId(item));
+                }
+                case "combogatehit" -> {
+                    var held=player.getMainHandStack();
+                    var released=net.minecraft.registry.tag.TagKey.of(net.minecraft.registry.RegistryKeys.ITEM,
+                            new Identifier("cmobs","release_combo_weapons"));
+                    boolean enabled=held.isIn(released);
+                    Class<?> effects=Class.forName(PREFIX+"effect.ModStatusEffects");
+                    effects.getMethod("clearWeaponComboStatusEffects",LivingEntity.class).invoke(null,player);
+                    player.removeStatusEffect(StatusEffects.HASTE);
+                    // Non-combo effects remain legal, both pre-existing native
+                    // effects and a control emitted by the exact same skill action path.
+                    player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE,100,0));
+                    float before=living.getHealth();
+                    player.attack(living);
+                    boolean flow=player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","flow")));
+                    boolean precision=player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","precision")));
+                    boolean momentum=player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","momentum")));
+                    boolean elusion=player.hasStatusEffect(Registries.STATUS_EFFECT.get(new Identifier("cmobs","elusion")));
+                    if(living.getHealth()>=before || !player.hasStatusEffect(StatusEffects.HASTE)
+                            || !player.hasStatusEffect(StatusEffects.RESISTANCE)
+                            || (enabled ? !precision : (flow||precision||momentum||elusion)))
+                        throw new IllegalStateException("Combo gate damage/effect mismatch "+Registries.ITEM.getId(held.getItem())
+                            +" enabled="+enabled+" damage="+(before-living.getHealth())+" effects="+flow+"/"+precision+"/"+momentum+"/"+elusion);
+                    System.out.println("CMOBS_COMBO_GATE_"+(enabled?"ENABLED":"DISABLED")+"_OK "
+                        +Registries.ITEM.getId(held.getItem())+" "+(before-living.getHealth()));
+                }
                 case "weaponhit", "weaponrelease", "weaponreleased", "weaponswap" -> {
                     ItemStack held=player.getMainHandStack();
                     Identifier itemId=Registries.ITEM.getId(held.getItem());

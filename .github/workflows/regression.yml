@@ -267,6 +267,7 @@ jobs:
           CMOBS_GEMS_NEXT: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems-next]') && '1' || '0' }}
           CMOBS_GEMS_ADVANCED: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems-advanced]') && '1' || '0' }}
           CMOBS_GEMS_ARCANE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems-arcane]') && '1' || '0' }}
+          CMOBS_COMBO_GATE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-combo-gate]') && '1' || '0' }}
           CMOBS_AI_ACTIVE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ai-active]') && '1' || '0' }}
           CMOBS_GEMS_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-gems]') && '1' || '0' }}
           CMOBS_FTB_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[cmobs-ftb]') && '1' || '0' }}

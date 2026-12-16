@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#cmobs:swords",
+    "#cmobs:claymores",
+    "#cmobs:knives",
+    "#cmobs:bows"
+  ]
+}

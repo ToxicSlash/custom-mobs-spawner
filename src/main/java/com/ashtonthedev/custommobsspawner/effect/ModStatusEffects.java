@@ -82,6 +82,18 @@ public final class ModStatusEffects {
 
     private record HeldWeapon(ItemStack stack, int count) {}
 
+    private static final TagKey<net.minecraft.item.Item> RELEASE_COMBO_WEAPONS = TagKey.of(
+            RegistryKeys.ITEM, CustomMobsSpawner.id("release_combo_weapons"));
+
+    /** Restrict only CMOBS-authored self weapon-combo effects. Gem passives,
+     * vanilla/native effects and mob-authored effects remain independent. */
+    public static boolean allowsPlayerComboEffect(ItemStack held, StatusEffect effect) {
+        Identifier id = Registries.STATUS_EFFECT.getId(effect);
+        if (id == null || !"cmobs".equals(id.getNamespace())
+                || !Registries.STATUS_EFFECT.getEntry(effect).isIn(WEAPON_COMBO_STATUS_EFFECTS)) return true;
+        return held.isIn(RELEASE_COMBO_WEAPONS);
+    }
+
     public static final TagKey<StatusEffect> WEAPON_COMBO_STATUS_EFFECTS = TagKey.of(
             RegistryKeys.STATUS_EFFECT,
             CustomMobsSpawner.id("weapon_combo_status_effects")
