@@ -39,6 +39,27 @@ public final class PostureServerProbe implements ModInitializer {
     private static final String PREFIX = "com.ashtonthedev.custommobsspawner.";
     private static Class<?> handler;
     private static Object config;
+    // Test-only diagnostic: sample the server tick body, excluding pacing.
+    private static final long[] AI_TICK_SAMPLES = new long[200];
+    private static int aiSampleIndex = -1;
+    private static long aiTickStarted;
+    private static void registerAiProfile() {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(server -> {
+            if (aiSampleIndex >= 0) aiTickStarted=System.nanoTime();
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if(aiSampleIndex<0 || aiTickStarted==0) return;
+            AI_TICK_SAMPLES[aiSampleIndex++]=System.nanoTime()-aiTickStarted;
+            aiTickStarted=0;
+            if(aiSampleIndex!=AI_TICK_SAMPLES.length) return;
+            aiSampleIndex=-1;
+            java.util.Arrays.sort(AI_TICK_SAMPLES);
+            double mean=java.util.Arrays.stream(AI_TICK_SAMPLES).average().orElseThrow()/1e6;
+            double median=(AI_TICK_SAMPLES[99]+AI_TICK_SAMPLES[100])/2e6;
+            System.out.println("CMOBS_AI_PROFILE_TIMING "+AI_TICK_SAMPLES.length+" "+mean+" "+median+" "
+                +AI_TICK_SAMPLES[189]/1e6+" "+AI_TICK_SAMPLES[199]/1e6);
+        });
+    }
     private static Object getField(Class<?> owner, String name, Object object) throws Exception {
         Field f = owner.getDeclaredField(name);
         f.setAccessible(true);
@@ -58,6 +79,7 @@ public final class PostureServerProbe implements ModInitializer {
     @Override public void onInitialize() {
         if (Boolean.getBoolean("cmobs.ci.external")) registerExternalProbe();
         if (System.getProperty("cmobs.ci.posture") == null) return;
+        if (Boolean.getBoolean("cmobs.ci.aiProfile")) registerAiProfile();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             try {
                 handler = Class.forName(PREFIX + "combat.PlayerParryHandler");
@@ -915,6 +937,21 @@ public final class PostureServerProbe implements ModInitializer {
                     System.out.println("CMOBS_ARCANE_STATE "+((Number)getField(state.getClass(),"arcaneCharges",state)).intValue()
                         +" "+echoes.containsKey(player.getUuid())+" "+living.getHealth()+" "
                         +combo.getMethod("getCombo",ServerPlayerEntity.class).invoke(null,player)+" "+player.getServer().getTicks());
+                }
+                case "aiprofilestart" -> {
+                    if(!Boolean.getBoolean("cmobs.ci.aiProfile") || aiSampleIndex>=0)
+                        throw new IllegalStateException("AI profile sampler unavailable/busy");
+                    aiTickStarted=0;
+                    aiSampleIndex=0;
+                    System.out.println("CMOBS_AI_PROFILE_STARTED");
+                }
+                case "aiprofilepopulation" -> {
+                    var mobs=player.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class,
+                        player.getBoundingBox().expand(48),mob->mob.isAlive()
+                            && mob.getCommandTags().contains("cmobs_ci_active_ai") && !mob.isAiDisabled());
+                    long engaged=mobs.stream().filter(mob->mob.getTarget()==player).count();
+                    long timed=mobs.stream().filter(mob->mob.hasStatusEffect(StatusEffects.GLOWING)).count();
+                    System.out.println("CMOBS_AI_PROFILE_POPULATION "+mobs.size()+" "+engaged+" "+timed+" "+player.getServer().getTicks());
                 }
                 case "aiactive" -> {
                     if(!(living instanceof net.minecraft.entity.mob.MobEntity mob))

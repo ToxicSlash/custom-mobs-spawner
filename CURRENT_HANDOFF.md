@@ -1,9 +1,9 @@
 # CMOBS · dev · release foundations
 
-**Stage.** Ship stable mob AI/skills, core sword/claymore/dagger/bow combat, posture/parry and foundational gems.
+**Stage.** Essential optimisation and release qualification; no new combat designs.
 
-**Accepted.** [49681352317](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49681352317) active guard pursuit, timed effect at 91 blocks and same-UUID return. [Core combat](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/47228911838), [gem foundations](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49649045088), [provider](docs/integration/CMOBS_PROVIDER_581015f.json) retained.
+**Accepted.** [Active AI](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49681352317), [core combat](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/47228911838), [gems](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49649045088), [provider](docs/integration/CMOBS_PROVIDER_581015f.json).
 
-**Next and done when.** Default-off self combo effect gate implemented; targeted installed MCDW attack and supported dagger control must pass. Profile idle/engaged mobs; only optimise material costs and preserve gameplay. Then qualify candidate for authorised disposable pack.
+**Next and done when.** [Combo gate](https://github.com/ToxicSlash/custom-mobs-spawner/actions/runs/49691953178) testing 085c256. Independent AI diagnostic: 32 active custom mobs, matched idle/engaged population, 200 tick-body samples per phase plus separate profiler archives. Use measured CMOBS costs to choose essential tuning only; don't claim speedups from workload comparison. Then prepare candidate for authorised disposable pack.
 
-**Scope.** No new designs/full-pack run without authorisation/main/live changes. Hephaestus [ADADV Edits #6](https://github.com/ToxicSlash/adadv_edits/issues/6) deferred. [Goals](README.md) · [Record](docs/DEVELOPMENT_ROADMAP.md)
+**Scope.** Hephaestus [ADADV Edits #6](https://github.com/ToxicSlash/adadv_edits/issues/6) deferred. No live/main edits or repeated accepted tests. [Goals](README.md) · [Record](docs/DEVELOPMENT_ROADMAP.md)

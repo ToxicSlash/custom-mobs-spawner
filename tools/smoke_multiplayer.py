@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_server import ROOT, OUT, resolve
@@ -24,6 +25,9 @@ def main():
     ftb_only = os.environ.get("CMOBS_FTB_ONLY") == "1"
     gems_only = os.environ.get("CMOBS_GEMS_ONLY") == "1"
     ai_active = os.environ.get("CMOBS_AI_ACTIVE") == "1"
+    ai_profile = os.environ.get("CMOBS_AI_PROFILE") == "1"
+    if ai_profile and not ai_active:
+        raise RuntimeError("AI profile requires targeted AI route")
     combo_gate = os.environ.get("CMOBS_COMBO_GATE") == "1"
     if ai_active and os.environ.get("CMOBS_PROFILE") != "ai":
         raise RuntimeError("Active AI fixture requires installed AI profile")
@@ -131,7 +135,8 @@ def main():
             shutil.copyfileobj(r, file)
         processes, logs, client_runs = [], [], []
         messages = queue.Queue()
-        server = subprocess.Popen(["java", "-Xmx2G", "-Dcmobs.ci.posture=" + str(coord), "-jar", str(launcher), "nogui"],
+        server = subprocess.Popen(["java", "-Xmx2G", "-Dcmobs.ci.posture=" + str(coord),
+                                   "-Dcmobs.ci.aiProfile=" + str(ai_profile).lower(), "-jar", str(launcher), "nogui"],
                                   cwd=server_dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
         processes.append(server)
@@ -301,6 +306,99 @@ def main():
             def ftb_client(label):
                 (coord / "phase.txt").write_text(label)
                 wait_files([coord / (label+"-CMobsA.ok")], 30)
+            if ai_profile:
+                # Fixed 32-mob workload, same AI runtime and population in both
+                # phases. Compare idle/engaged workload only, not old/new builds.
+                cmd("gamerule doMobSpawning false")
+                wait_log(r"doMobSpawning is now set to: false",30)
+                cmd("gamerule maxEntityCramming 0")
+                cmd("gamerule naturalRegeneration false")
+                cmd("gamemode creative CMobsA")
+                cmd("gamemode spectator CMobsB")
+                cmd("tp CMobsA 0 -60 0")
+                cmd("tp CMobsB 0 -56 0")
+                cmd("forceload add -16 -16 15 15")
+                wait_log(r"Marked .*chunk",30)
+                cmd("fill -16 -61 -16 15 -61 15 minecraft:stone")
+                wait_log(r"Successfully filled",30)
+                for n in range(32):
+                    x=8+(n%4)*2
+                    z=-7+(n//4)*2
+                    cmd(f"csummon cmobs_ci_mp:active_ai {x} -60 {z}")
+                    wait_log(r"Summoned custom mob cmobs_ci_mp:active_ai",30)
+                def population():
+                    cmd("cmobs_ci_skill CMobsA CMobsA aiprofilepopulation")
+                    m=wait_log(r"CMOBS_AI_PROFILE_POPULATION (\d+) (\d+) (\d+) (\d+)",30)
+                    return tuple(map(int,m.groups()))
+                def warm(label):
+                    start=population()[3]
+                    deadline=time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        state=population()
+                        if state[0]!=32:
+                            raise AssertionError("Profile population changed: "+str(state))
+                        eligible=state[1]==0 if label=="idle" else state[1]>=24
+                        if state[3]>=start+100 and eligible and state[2]==32: return state
+                        time.sleep(.5)
+                    raise AssertionError("Profile state not reached: "+label+" "+str(state))
+                def profile(label):
+                    before=warm(label)
+                    cmd("cmobs_ci_skill CMobsA CMobsA aiprofilestart")
+                    wait_log(r"CMOBS_AI_PROFILE_STARTED",30)
+                    # No commands or profiler during bounded tick-work timing.
+                    m=wait_log(r"CMOBS_AI_PROFILE_TIMING (\d+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)",60)
+                    after=population()
+                    if after[0]!=32 or after[2]!=32 or (after[1]!=0 if label=="idle" else after[1]<24):
+                        raise AssertionError("Unmatched sample population/state: "+str(after))
+                    metrics={"phase":label,"before":before,"after":after,"samples":int(m[1]),
+                             "mean_ms":float(m[2]),"median_ms":float(m[3]),"p95_ms":float(m[4]),
+                             "max_ms":float(m[5]),"kind":"START_SERVER_TICK to END_SERVER_TICK wall time; no pacing or profiler"}
+                    if metrics["samples"]!=200: raise AssertionError("Incomplete tick sample")
+                    (evidence/("ai-"+label+".json")).write_text(json.dumps(metrics,indent=2))
+                    print("CMOBS_AI_PROFILE_METRICS",json.dumps(metrics),flush=True)
+                    # Separate instrumented diagnostic, not timing sample.
+                    debug=server_dir/"debug"
+                    old=set(debug.rglob("*.zip"))
+                    cmd("perf start")
+                    wait_log(r"(?i)started .*performance profiling",30)
+                    wait_log(r"(?i)stopped performance profiling",40)
+                    wait_log(r"(?i)created debug report|failed to create debug report",60)
+                    deadline=time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        for report in debug.rglob("*.zip"):
+                            if report in old: continue
+                            try:
+                                with zipfile.ZipFile(report) as archive:
+                                    entries=[n for n in archive.namelist() if n.endswith("/profiling.txt") or n=="profiling.txt"]
+                                    if not entries or archive.testzip() is not None: continue
+                                    raw=archive.read(entries[0]).decode("utf-8",errors="replace")
+                                shutil.copy2(report,evidence/("ai-"+label+".zip"))
+                                (evidence/("ai-"+label+"-profiling.txt")).write_text(raw,encoding="utf-8")
+                                # Preserve CMOBS subtree (including named children)
+                                # in logs as well as complete private diagnostic.
+                                depth=None
+                                for line in raw.splitlines():
+                                    match=re.match(r"\[(\d+)\]",line)
+                                    if match:
+                                        n=int(match[1])
+                                        if depth is not None and n<=depth: depth=None
+                                        if "cmobs_world(" in line or "cmobs_server(" in line: depth=n
+                                    if depth is not None and match:
+                                        print("CMOBS_AI_PROFILE_SECTION",label,line.strip(),flush=True)
+                                print("CMOBS_AI_PROFILE_ARCHIVE_OK",label,flush=True)
+                                return
+                            except (OSError,zipfile.BadZipFile):
+                                continue
+                        time.sleep(.5)
+                    raise AssertionError("Missing readable active AI profile archive "+label)
+                profile("idle")
+                cmd("effect give CMobsA minecraft:resistance infinite 255 true")
+                cmd("gamemode survival CMobsA")
+                profile("engaged")
+                cmd("kill @e[tag=cmobs_ci_active_ai]")
+                stop_fixture()
+                print("CMOBS_AI_PROFILE_TARGETED_OK",flush=True)
+                return
             if ai_active:
                 cmd("gamerule doMobSpawning false")
                 wait_log(r"doMobSpawning is now set to: false",30)
