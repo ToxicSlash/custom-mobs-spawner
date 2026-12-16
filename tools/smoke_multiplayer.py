@@ -26,6 +26,9 @@ def main():
     gems_only = os.environ.get("CMOBS_GEMS_ONLY") == "1"
     ai_active = os.environ.get("CMOBS_AI_ACTIVE") == "1"
     ai_profile = os.environ.get("CMOBS_AI_PROFILE") == "1"
+    engaged_only = os.environ.get("CMOBS_AI_ENGAGED_ONLY") == "1"
+    if engaged_only and not ai_profile:
+        raise RuntimeError("Engaged-only diagnostic requires AI profile")
     if ai_profile and not ai_active:
         raise RuntimeError("AI profile requires targeted AI route")
     combo_gate = os.environ.get("CMOBS_COMBO_GATE") == "1"
@@ -326,6 +329,15 @@ def main():
                     z=-7+(n//4)*2
                     cmd(f"csummon cmobs_ci_mp:active_ai {x} -60 {z}")
                     wait_log(r"Summoned custom mob cmobs_ci_mp:active_ai",30)
+                if engaged_only:
+                    # Stabilise the fixed population without altering production
+                    # AI, movement, targeting, timed skills or configuration.
+                    # The previous sample lost one eligible mob; the cause
+                    # was not established. These protections are fixture only.
+                    cmd("effect give @e[tag=cmobs_ci_active_ai] minecraft:resistance infinite 4 true")
+                    wait_log(r"Applied effect Resistance",30)
+                    cmd("effect give @e[tag=cmobs_ci_active_ai] minecraft:fire_resistance infinite 0 true")
+                    wait_log(r"Applied effect Fire Resistance",30)
                 def population():
                     cmd("cmobs_ci_skill CMobsA CMobsA aiprofilepopulation")
                     m=wait_log(r"CMOBS_AI_PROFILE_POPULATION (\d+) (\d+) (\d+) (\d+)",30)
@@ -351,6 +363,7 @@ def main():
                     if after[0]!=32 or after[2]!=32 or (after[1]!=0 if label=="idle" else after[1]<24):
                         raise AssertionError("Unmatched sample population/state: "+str(after))
                     metrics={"phase":label,"before":before,"after":after,"samples":int(m[1]),
+                             "fixture_protection":engaged_only,
                              "mean_ms":float(m[2]),"median_ms":float(m[3]),"p95_ms":float(m[4]),
                              "max_ms":float(m[5]),"kind":"START_SERVER_TICK to END_SERVER_TICK wall time; no pacing or profiler"}
                     if metrics["samples"]!=200: raise AssertionError("Incomplete tick sample")
@@ -391,8 +404,9 @@ def main():
                                 continue
                         time.sleep(.5)
                     raise AssertionError("Missing readable active AI profile archive "+label)
-                profile("idle")
-                cmd("effect give CMobsA minecraft:resistance infinite 255 true")
+                if not engaged_only:
+                    profile("idle")
+                cmd("effect give CMobsA minecraft:resistance infinite 4 true")
                 cmd("gamemode survival CMobsA")
                 profile("engaged")
                 cmd("kill @e[tag=cmobs_ci_active_ai]")

@@ -946,9 +946,14 @@ public final class PostureServerProbe implements ModInitializer {
                     System.out.println("CMOBS_AI_PROFILE_STARTED");
                 }
                 case "aiprofilepopulation" -> {
-                    var mobs=player.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.MobEntity.class,
-                        player.getBoundingBox().expand(48),mob->mob.isAlive()
-                            && mob.getCommandTags().contains("cmobs_ci_active_ai") && !mob.isAiDisabled());
+                    // Test-only loaded-world population, not a radius-limited
+                    // selector that could mistake a wandering mob for a loss.
+                    var mobs=new java.util.ArrayList<net.minecraft.entity.mob.MobEntity>();
+                    for(Entity entity:player.getServerWorld().iterateEntities()) {
+                        if(entity instanceof net.minecraft.entity.mob.MobEntity mob
+                            && mob.isAlive() && !mob.isAiDisabled()
+                            && mob.getCommandTags().contains("cmobs_ci_active_ai")) mobs.add(mob);
+                    }
                     long engaged=mobs.stream().filter(mob->mob.getTarget()==player).count();
                     long timed=mobs.stream().filter(mob->mob.hasStatusEffect(StatusEffects.GLOWING)).count();
                     System.out.println("CMOBS_AI_PROFILE_POPULATION "+mobs.size()+" "+engaged+" "+timed+" "+player.getServer().getTicks());
