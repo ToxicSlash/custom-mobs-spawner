@@ -12,7 +12,7 @@ import shutil
 AI = frozenset({
     "mob-ai-tweaks", "immersive_optimization", "mobtimizations", "servercore",
     "lithium", "letmedespawn", "mobfilter", "spawnbalanceutility", "ysns",
-    "c2me", "modernfix", "attributefix", "maxhealthfix", "custom_entity_attributes",
+    "c2me", "modernfix", "fabric-api", "attributefix", "maxhealthfix", "custom_entity_attributes",
 })
 COMBAT = frozenset({
     "bettercombat", "visceral_combat", "shield_api", "armordamagescale",
@@ -22,7 +22,7 @@ COMBAT = frozenset({
     "spell_power", "archers", "archers_expansion", "paladins", "rogues",
     "wizards", "mcdw", "tiered", "trinkets", "tconstruct", "ftbteams",
     "l2hostility", "amethyst_imbuement", "modernfix", "libz",
-    "particle_core", "sodium", "leawind_third_person",
+    "particle_core", "sodium", "leawind_third_person", "fabric-api",
 })
 PROFILES = {"ai": AI, "combat": COMBAT}
 # Visual extras are not prerequisites for combat logic. Stage exact installed

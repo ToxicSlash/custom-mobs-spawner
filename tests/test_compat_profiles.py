@@ -144,7 +144,25 @@ class Profiles(unittest.TestCase):
                 cp.paired_combat_runtime(paths+[required],metadata,ids)
             updated=jar(root,"hephaestus_updated",id="tconstruct",version="1.20.1-3.6.5")
             self.assertEqual(cp.paired_combat_runtime([limit,updated,core],metadata,ids),[limit,updated,core])
+    def test_installed_fabric_api_not_hidden_by_older_bundle(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            bundle=jar(root,"a_legacy_bundle",provides=["fabric-api"])
+            api=jar(root,"fabric-api",version="0.92.11+1.20.1")
+            consumer=jar(root,"consumer",depends={"fabric-api":">=0.92.2+1.20.1"})
+            roots=frozenset({"a_legacy_bundle","fabric-api","consumer"})
+            with patch.dict(cp.PROFILES,{"ai":roots}):
+                report=cp.stage("ai",[(p,metadata(p)) for p in (bundle,api,consumer)],
+                                set(),root/"profile-jars",metadata,sha,ids)
+                entries={x["id"]:x for x in report["mods"]}
+                self.assertEqual(entries["fabric-api"]["version"],"0.92.11+1.20.1")
+                self.assertEqual(entries["fabric-api"]["sha256"],sha(api))
+                with self.assertRaisesRegex(RuntimeError,"missing installed provider.*fabric-api"):
+                    cp.stage("ai",[(p,metadata(p)) for p in (bundle,consumer)],
+                             set(),root/"profile-jars",metadata,sha,ids)
     def test_scope(self):
+        self.assertIn("fabric-api",cp.AI)
+        self.assertIn("fabric-api",cp.COMBAT)
         self.assertTrue({"mob-ai-tweaks","immersive_optimization","mobtimizations","servercore"}<=cp.AI)
         self.assertTrue({"archers","rogues","mcdw","ftbteams","extraspellattributes"}<=cp.COMBAT)
         self.assertFalse({"iceandfire","soulsweapons","bosses_of_mass_destruction","automodpack"} & cp.COMBAT)
